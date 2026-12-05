@@ -208,3 +208,20 @@ def test_customer_can_track_order_with_matching_phone_only(client):
     assert correct_phone.json()["order_number"] == order["order_number"]
     assert "customer_name" not in correct_phone.json()
     assert "shipping_address" not in correct_phone.json()
+
+
+
+def test_order_status_transition_cannot_skip_processing(client):
+    product, token = create_product(client)
+    order = client.post("/api/orders", json=checkout_payload(product["id"])).json()
+    headers = {"Authorization": f"Bearer {token}"}
+    skipped = client.patch(
+        f"/api/admin/orders/{order['order_number']}/status?order_status=shipped",
+        headers=headers,
+    )
+    assert skipped.status_code == 409
+    processing = client.patch(
+        f"/api/admin/orders/{order['order_number']}/status?order_status=processing",
+        headers=headers,
+    )
+    assert processing.status_code == 200
