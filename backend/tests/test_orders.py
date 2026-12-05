@@ -225,3 +225,75 @@ def test_order_status_transition_cannot_skip_processing(client):
         headers=headers,
     )
     assert processing.status_code == 200
+
+
+
+def test_non_cod_order_cannot_ship_before_payment_is_paid(client):
+    product, token = create_product(client)
+    order = client.post(
+        "/api/orders",
+        json=checkout_payload(product["id"], payment_method="manual_transfer"),
+    ).json()
+    headers = {"Authorization": f"Bearer {token}"}
+    shipping_url = f"/api/admin/orders/{order['order_number']}/shipping"
+    setup = client.patch(
+        shipping_url,
+        headers=headers,
+        json={"shipping_courier": "JNE", "tracking_number": "JNE123456"},
+    )
+    assert setup.status_code == 200
+    shipped = client.patch(
+        f"/api/admin/orders/{order['order_number']}/status?order_status=shipped",
+        headers=headers,
+    )
+    assert shipped.status_code == 409
+    paid = client.patch(
+        f"/api/admin/orders/{order['order_number']}/payment-status?payment_status=paid",
+        headers=headers,
+    )
+    assert paid.status_code == 200
+    shipped_after_payment = client.patch(
+        f"/api/admin/orders/{order['order_number']}/status?order_status=shipped",
+        headers=headers,
+    )
+    assert shipped_after_payment.status_code == 200
+
+
+def test_payment_status_cannot_be_reverted_after_paid_or_refunded(client):
+    product, token = create_product(client)
+    order = client.post("/api/orders", json=checkout_payload(product["id"])).json()
+    headers = {"Authorization": f"Bearer {token}"}
+    payment_url = f"/api/admin/orders/{order['order_number']}/payment-status"
+    paid = client.patch(payment_url + "?payment_status=paid", headers=headers)
+    assert paid.status_code == 200
+    reverted = client.patch(payment_url + "?payment_status=pending", headers=headers)
+    assert reverted.status_code == 409
+    refunded = client.patch(payment_url + "?payment_status=refunded", headers=headers)
+    assert refunded.status_code == 200
+    repaid = client.patch(payment_url + "?payment_status=paid", headers=headers)
+    assert repaid.status_code == 409
+
+
+def test_shipping_details_cannot_change_after_order_is_shipped(client):
+    product, token = create_product(client)
+    order = client.post("/api/orders", json=checkout_payload(product["id"])).json()
+    headers = {"Authorization": f"Bearer {token}"}
+    payment_url = f"/api/admin/orders/{order['order_number']}/payment-status?payment_status=paid"
+    assert client.patch(payment_url, headers=headers).status_code == 200
+    shipping_url = f"/api/admin/orders/{order['order_number']}/shipping"
+    shipping_payload = {"shipping_courier": "JNE", "tracking_number": "JNE123456"}
+    assert client.patch(shipping_url, headers=headers, json=shipping_payload).status_code == 200
+    assert client.patch(
+        f"/api/admin/orders/{order['order_number']}/status?order_status=processing",
+        headers=headers,
+    ).status_code == 200
+    assert client.patch(
+        f"/api/admin/orders/{order['order_number']}/status?order_status=shipped",
+        headers=headers,
+    ).status_code == 200
+    changed = client.patch(
+        shipping_url,
+        headers=headers,
+        json={"shipping_courier": "SiCepat", "tracking_number": "SICEPAT98765"},
+    )
+    assert changed.status_code == 409
