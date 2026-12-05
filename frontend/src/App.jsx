@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowRight, Search, ShoppingBag, Menu, X, Heart, Instagram, ChevronDown } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Search, ShoppingBag, Menu, X, Heart, Instagram, ChevronDown, ArrowLeft, Plus, Minus, Trash2 } from 'lucide-react';
 
 const products = [
   { id: 1, name: 'The Everyday Shirt', category: 'Atasan', price: 189000, tag: 'BEST SELLER', image: 'https://images.unsplash.com/photo-1598554747436-c9293d6a588f?auto=format&fit=crop&w=900&q=85' },
@@ -7,96 +7,96 @@ const products = [
   { id: 3, name: 'Essential Daily Bag', category: 'Aksesori', price: 219000, tag: 'POPULAR', image: 'https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=900&q=85' },
   { id: 4, name: 'Modern Classic Set', category: 'Setelan', price: 329000, tag: 'LIMITED', image: 'https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=900&q=85' },
 ];
-
 const money = (value) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value);
+const routeFromPath = () => {
+  const path = window.location.pathname.replace(/\/$/, '') || '/';
+  return ({ '/koleksi': 'koleksi', '/tentang-kami': 'tentang', '/kontak': 'kontak', '/keranjang': 'keranjang' })[path] || 'beranda';
+};
 
 export default function App() {
+  const [page, setPage] = useState(routeFromPath);
   const [cart, setCart] = useState([]);
   const [category, setCategory] = useState('Semua');
   const [query, setQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState('');
 
+  useEffect(() => {
+    const onPopState = () => { setPage(routeFromPath()); setMenuOpen(false); window.scrollTo(0, 0); };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigate = (nextPage) => {
+    const paths = { beranda: '/', koleksi: '/koleksi', tentang: '/tentang-kami', kontak: '/kontak', keranjang: '/keranjang' };
+    window.history.pushState({}, '', paths[nextPage] || '/');
+    setPage(nextPage);
+    setMenuOpen(false);
+    window.scrollTo(0, 0);
+  };
+
   const visibleProducts = useMemo(() => products.filter((product) =>
     (category === 'Semua' || product.category === category) &&
     product.name.toLowerCase().includes(query.toLowerCase())
   ), [category, query]);
-
   const addToCart = (product) => {
     setCart((current) => [...current, product]);
     setNotice(product.name + ' ditambahkan ke keranjang');
     window.setTimeout(() => setNotice(''), 2400);
   };
-
+  const removeFromCart = (index) => setCart((current) => current.filter((_, i) => i !== index));
   const cartTotal = cart.reduce((total, item) => total + item.price, 0);
+
+  const ProductGrid = ({ compact = false }) => (
+    <>
+      <div className="product-grid">
+        {(compact ? products.slice(0, 4) : visibleProducts).map((product) => (
+          <article className="product-card" key={product.id}>
+            <div className="product-image-wrap"><img src={product.image} alt={product.name} /><span className="product-tag">{product.tag}</span><button className="favorite" aria-label="Simpan produk"><Heart size={17} /></button><button className="quick-add" onClick={() => addToCart(product)}>+ TAMBAH KE KERANJANG</button></div>
+            <div className="product-info"><div><p className="product-category">{product.category}</p><h3>{product.name}</h3></div><strong>{money(product.price)}</strong></div>
+          </article>
+        ))}
+      </div>
+      {!compact && visibleProducts.length === 0 && <p className="empty-state">Produk tidak ditemukan. Coba kata kunci lain.</p>}
+    </>
+  );
 
   return (
     <div className="site-shell">
       <div className="announcement">WELCOME TO ZNB GALLERY · DISCOVER YOUR EVERYDAY STYLE</div>
       <header className="header">
         <button className="icon-button mobile-menu" aria-label="Buka menu" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>
-        <a className="wordmark" href="#"><span>ZNB</span><small>GALLERY</small></a>
+        <button className="wordmark wordmark-button" onClick={() => navigate('beranda')}><span>ZNB</span><small>GALLERY</small></button>
         <nav className={menuOpen ? 'nav nav-open' : 'nav'}>
-          <a href="#koleksi" onClick={() => setMenuOpen(false)}>Koleksi</a>
-          <a href="#tentang" onClick={() => setMenuOpen(false)}>Tentang Kami</a>
-          <a href="#kontak" onClick={() => setMenuOpen(false)}>Kontak</a>
+          <button className={page === 'koleksi' ? 'nav-active' : ''} onClick={() => navigate('koleksi')}>Koleksi</button>
+          <button className={page === 'tentang' ? 'nav-active' : ''} onClick={() => navigate('tentang')}>Tentang Kami</button>
+          <button className={page === 'kontak' ? 'nav-active' : ''} onClick={() => navigate('kontak')}>Kontak</button>
         </nav>
         <div className="header-actions">
-          <label className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari produk..." /></label>
-          <button className="cart-button" aria-label="Keranjang belanja"><ShoppingBag size={19} /><span>Keranjang</span><b>{cart.length}</b></button>
+          <label className="search-box"><Search size={17} /><input value={query} onChange={(event) => { setQuery(event.target.value); if (page !== 'koleksi') navigate('koleksi'); }} placeholder="Cari produk..." /></label>
+          <button className="cart-button" onClick={() => navigate('keranjang')} aria-label="Keranjang belanja"><ShoppingBag size={19} /><span>Keranjang</span><b>{cart.length}</b></button>
         </div>
       </header>
 
-      <main>
-        <section className="hero">
-          <img className="hero-image" src="https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=2000&q=90" alt="Koleksi fashion ZNB Gallery" />
-          <div className="hero-shade" />
-          <div className="hero-copy">
-            <p className="eyebrow light">CURATED FOR YOUR EVERYDAY</p>
-            <h1>Wear your<br /><em>own story.</em></h1>
-            <p className="hero-description">Pilihan gaya yang terasa personal. Temukan koleksi favoritmu bersama ZNB Gallery.</p>
-            <a className="light-cta" href="#koleksi">JELAJAHI KOLEKSI <ArrowRight size={17} /></a>
-          </div>
-          <div className="hero-index">01 <span /> 04</div>
-        </section>
+      <main key={page}>
+        {page === 'beranda' && <>
+          <section className="hero"><img className="hero-image" src="https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=2000&q=90" alt="Koleksi fashion ZNB Gallery" /><div className="hero-shade" /><div className="hero-copy"><p className="eyebrow light">CURATED FOR YOUR EVERYDAY</p><h1>Wear your<br /><em>own story.</em></h1><p className="hero-description">Pilihan gaya yang terasa personal. Temukan koleksi favoritmu bersama ZNB Gallery.</p><button className="light-cta" onClick={() => navigate('koleksi')}>JELAJAHI KOLEKSI <ArrowRight size={17} /></button></div><div className="hero-index">01 <span /> 04</div></section>
+          <section className="intro"><p className="eyebrow">THE ZNB EDIT</p><h2>Style that feels<br /><em>like you.</em></h2><p>Kami percaya gaya terbaik adalah gaya yang membuatmu nyaman menjadi diri sendiri. Temukan pilihan fashion untuk menemani setiap cerita.</p></section>
+          <section className="collection section-wrap"><div className="section-heading"><div><p className="eyebrow">PICK YOUR FAVORITE</p><h2>Our Collection<span>.</span></h2></div><button className="text-link" onClick={() => navigate('koleksi')}>LIHAT SEMUA <ArrowRight size={16} /></button></div><ProductGrid compact /></section>
+          <section className="editorial"><div className="editorial-image"><img src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=1200&q=85" alt="Inspirasi gaya ZNB Gallery" /></div><div className="editorial-copy"><p className="eyebrow light">A LITTLE NOTE FROM US</p><h2>Everyday pieces.<br /><em>Endless stories.</em></h2><p>Kurasi pilihan untuk menemani langkahmu, dari hari yang sederhana hingga momen yang istimewa.</p><button className="light-cta" onClick={() => navigate('koleksi')}>TEMUKAN GAYAMU <ArrowRight size={17} /></button></div></section>
+        </>}
 
-        <section className="intro" id="tentang">
-          <p className="eyebrow">THE ZNB EDIT</p>
-          <h2>Style that feels<br /><em>like you.</em></h2>
-          <p>Kami percaya gaya terbaik adalah gaya yang membuatmu nyaman menjadi diri sendiri. Temukan pilihan fashion untuk menemani setiap cerita.</p>
-        </section>
+        {page === 'koleksi' && <section className="page-content section-wrap"><button className="back-link" onClick={() => navigate('beranda')}><ArrowLeft size={15} /> KEMBALI KE BERANDA</button><p className="eyebrow">PICK YOUR FAVORITE</p><h1 className="page-title">Our Collection<span>.</span></h1><p className="page-lead">Temukan koleksi pilihan untuk melengkapi gaya sehari-harimu.</p><div className="filters">{['Semua', 'Atasan', 'Outerwear', 'Aksesori', 'Setelan'].map((item) => <button key={item} className={category === item ? 'filter active' : 'filter'} onClick={() => setCategory(item)}>{item}</button>)}<button className="sort-button">Terbaru <ChevronDown size={15} /></button></div><ProductGrid /></section>}
 
-        <section className="collection section-wrap" id="koleksi">
-          <div className="section-heading">
-            <div><p className="eyebrow">PICK YOUR FAVORITE</p><h2>Our Collection<span>.</span></h2></div>
-            <a href="#koleksi" className="text-link">LIHAT SEMUA <ArrowRight size={16} /></a>
-          </div>
-          <div className="filters">
-            {['Semua', 'Atasan', 'Outerwear', 'Aksesori', 'Setelan'].map((item) => <button key={item} className={category === item ? 'filter active' : 'filter'} onClick={() => setCategory(item)}>{item}</button>)}
-            <button className="sort-button">Terbaru <ChevronDown size={15} /></button>
-          </div>
-          <div className="product-grid">
-            {visibleProducts.map((product) => (
-              <article className="product-card" key={product.id}>
-                <div className="product-image-wrap"><img src={product.image} alt={product.name} /><span className="product-tag">{product.tag}</span><button className="favorite" aria-label="Simpan produk"><Heart size={17} /></button><button className="quick-add" onClick={() => addToCart(product)}>+ TAMBAH KE KERANJANG</button></div>
-                <div className="product-info"><div><p className="product-category">{product.category}</p><h3>{product.name}</h3></div><strong>{money(product.price)}</strong></div>
-              </article>
-            ))}
-          </div>
-          {visibleProducts.length === 0 && <p className="empty-state">Produk tidak ditemukan. Coba kata kunci lain.</p>}
-        </section>
+        {page === 'tentang' && <section className="about-page"><div className="about-image"><img src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=1400&q=85" alt="Fashion ZNB Gallery" /></div><div className="about-copy"><button className="back-link" onClick={() => navigate('beranda')}><ArrowLeft size={15} /> KEMBALI KE BERANDA</button><p className="eyebrow">THE STORY OF ZNB</p><h1 className="page-title">Style that feels<br /><em>like you.</em></h1><p>ZNB Gallery hadir untuk menemani cerita dan aktivitas sehari-hari melalui pilihan fashion yang personal, nyaman, dan mudah dipadukan.</p><p>Kami percaya setiap orang memiliki karakter dan cerita tersendiri. Karena itu, setiap pilihan gaya adalah kesempatan untuk mengekspresikan diri.</p><button className="dark-cta" onClick={() => navigate('koleksi')}>JELAJAHI KOLEKSI <ArrowRight size={16} /></button></div></section>}
 
-        <section className="editorial">
-          <div className="editorial-image"><img src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=1200&q=85" alt="Inspirasi gaya ZNB Gallery" /></div>
-          <div className="editorial-copy"><p className="eyebrow light">A LITTLE NOTE FROM US</p><h2>Everyday pieces.<br /><em>Endless stories.</em></h2><p>Kurasi pilihan untuk menemani langkahmu, dari hari yang sederhana hingga momen yang istimewa.</p><a href="#koleksi" className="light-cta">TEMUKAN GAYAMU <ArrowRight size={17} /></a></div>
-        </section>
+        {page === 'kontak' && <section className="contact-page"><button className="back-link" onClick={() => navigate('beranda')}><ArrowLeft size={15} /> KEMBALI KE BERANDA</button><p className="eyebrow">WE WOULD LOVE TO HEAR FROM YOU</p><h1 className="page-title">Let's stay<br /><em>connected.</em></h1><p className="page-lead">Punya pertanyaan tentang produk, pemesanan, atau kolaborasi? Hubungi tim ZNB Gallery melalui kanal berikut.</p><div className="contact-card"><Instagram size={25} /><div><b>Instagram</b><span>Ikuti kabar dan koleksi terbaru ZNB Gallery</span><a href="https://instagram.com/" target="_blank" rel="noreferrer">Kunjungi Instagram <ArrowRight size={14} /></a></div></div><div className="contact-card"><ShoppingBag size={25} /><div><b>Layanan pelanggan</b><span>Informasi pemesanan dan ketersediaan produk</span><p>Kontak WhatsApp akan ditambahkan setelah nomor resmi toko dikonfirmasi.</p></div></div></section>}
 
-        <section className="newsletter" id="kontak"><p className="eyebrow">STAY IN THE LOOP</p><h2>Good things, delivered.</h2><p>Ikuti perjalanan dan kabar koleksi terbaru ZNB Gallery.</p><a className="newsletter-link" href="https://instagram.com/" target="_blank" rel="noreferrer"><Instagram size={18} /> FOLLOW OUR INSTAGRAM <ArrowRight size={16} /></a></section>
+        {page === 'keranjang' && <section className="cart-page section-wrap"><button className="back-link" onClick={() => navigate('koleksi')}><ArrowLeft size={15} /> LANJUT BELANJA</button><p className="eyebrow">YOUR SELECTED PIECES</p><h1 className="page-title">Shopping Bag<span>.</span></h1>{cart.length === 0 ? <div className="empty-cart"><ShoppingBag size={38} /><h2>Keranjangmu masih kosong</h2><p>Temukan produk favoritmu dan tambahkan ke keranjang.</p><button className="dark-cta" onClick={() => navigate('koleksi')}>MULAI BELANJA <ArrowRight size={16} /></button></div> : <div className="cart-layout"><div className="cart-items">{cart.map((item, index) => <article className="cart-item" key={index}><img src={item.image} alt={item.name} /><div className="cart-item-info"><small>{item.category}</small><b>{item.name}</b><strong>{money(item.price)}</strong><button onClick={() => removeFromCart(index)}><Trash2 size={14} /> Hapus</button></div></article>)}</div><aside className="cart-total"><h2>Ringkasan Pesanan</h2><p><span>{cart.length} produk</span><b>{money(cartTotal)}</b></p><p className="total-line"><span>Total sementara</span><strong>{money(cartTotal)}</strong></p><button onClick={() => setNotice('Checkout online akan diaktifkan setelah integrasi pembayaran selesai.')}>LANJUT CHECKOUT <ArrowRight size={15} /></button><small>Biaya pengiriman dihitung pada tahap checkout.</small></aside></div>}</section>}
       </main>
 
-      <footer className="footer"><a className="wordmark footer-mark" href="#"><span>ZNB</span><small>GALLERY</small></a><p>Wear your own story.</p><small>© {new Date().getFullYear()} ZNB Gallery. All rights reserved.</small></footer>
+      <footer className="footer"><button className="wordmark footer-mark" onClick={() => navigate('beranda')}><span>ZNB</span><small>GALLERY</small></button><p>Wear your own story.</p><small>© {new Date().getFullYear()} ZNB Gallery. All rights reserved.</small></footer>
       {notice && <div className="toast" role="status">{notice}</div>}
-      {cart.length > 0 && <div className="cart-summary"><div><b>{cart.length} item di keranjang</b><small>Total sementara: {money(cartTotal)}</small></div><button onClick={() => setNotice('Fitur checkout akan diaktifkan pada tahap integrasi transaksi.')}>LANJUT CHECKOUT <ArrowRight size={15} /></button></div>}
     </div>
   );
 }
