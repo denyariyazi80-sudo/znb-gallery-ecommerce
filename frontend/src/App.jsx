@@ -153,7 +153,7 @@ export default function App() {
               <label>Email (opsional)<input type="email" value={customer.email} onChange={(event) => setCustomer({ ...customer, email: event.target.value })} placeholder="nama@email.com" /></label>
               <label>Alamat lengkap<textarea required minLength="10" rows="4" value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} placeholder="Jalan, nomor rumah, kecamatan, kota, provinsi, kode pos" /></label>
               <label>Catatan pesanan (opsional)<textarea rows="2" value={customer.notes} onChange={(event) => setCustomer({ ...customer, notes: event.target.value })} placeholder="Catatan tambahan" /></label>
-              <label>Metode pembayaran<select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option value="cod">Bayar di tempat (COD)</option><option value="pending">Transfer / QRIS (konfirmasi manual sementara)</option></select></label>
+              <label>Metode pembayaran<select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option value="cod">Bayar di tempat (COD)</option><option value="manual_transfer">Transfer bank (konfirmasi manual)</option><option value="qris_manual">QRIS (konfirmasi manual)</option></select></label>
               <button className="dark-cta" type="submit" disabled={submittingOrder}>{submittingOrder ? 'MEMPROSES PESANAN...' : 'BUAT PESANAN'} <ArrowRight size={15} /></button>
               <p className="detail-note">Pesanan akan tersimpan di sistem. Pembayaran digital belum terhubung otomatis; jangan transfer sebelum menerima konfirmasi resmi dari ZNB Gallery.</p>
             </form>
