@@ -15,7 +15,7 @@ const routeFromPath = () => {
 
 export default function App() {
   const [page, setPage] = useState(routeFromPath);
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(() => { try { return JSON.parse(localStorage.getItem('znb-cart') || '[]'); } catch { return []; } });
   const [category, setCategory] = useState('Semua');
   const [query, setQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -35,17 +35,21 @@ export default function App() {
     window.scrollTo(0, 0);
   };
 
+  useEffect(() => { localStorage.setItem("znb-cart", JSON.stringify(cart)); }, [cart]);
+
   const visibleProducts = useMemo(() => products.filter((product) =>
     (category === 'Semua' || product.category === category) &&
     product.name.toLowerCase().includes(query.toLowerCase())
   ), [category, query]);
   const addToCart = (product) => {
-    setCart((current) => [...current, product]);
+    setCart((current) => { const found = current.find((item) => item.id === product.id); return found ? current.map((item) => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item) : [...current, { ...product, quantity: 1 }]; });
     setNotice(product.name + ' ditambahkan ke keranjang');
     window.setTimeout(() => setNotice(''), 2400);
   };
-  const removeFromCart = (index) => setCart((current) => current.filter((_, i) => i !== index));
-  const cartTotal = cart.reduce((total, item) => total + item.price, 0);
+  const removeFromCart = (id) => setCart((current) => current.filter((item) => item.id !== id));
+  const changeQuantity = (id, delta) => setCart((current) => current.map((item) => item.id === id ? { ...item, quantity: Math.max(1, item.quantity + delta) } : item));
+  const cartCount = cart.reduce((total, item) => total + item.quantity, 0);
+  const cartTotal = cart.reduce((total, item) => total + item.price * item.quantity, 0);
 
   const ProductGrid = ({ compact = false }) => (
     <>
@@ -74,7 +78,7 @@ export default function App() {
         </nav>
         <div className="header-actions">
           <label className="search-box"><Search size={17} /><input value={query} onChange={(event) => { setQuery(event.target.value); if (page !== 'koleksi') navigate('koleksi'); }} placeholder="Cari produk..." /></label>
-          <button className="cart-button" onClick={() => navigate('keranjang')} aria-label="Keranjang belanja"><ShoppingBag size={19} /><span>Keranjang</span><b>{cart.length}</b></button>
+          <button className="cart-button" onClick={() => navigate('keranjang')} aria-label="Keranjang belanja"><ShoppingBag size={19} /><span>Keranjang</span><b>{cartCount}</b></button>
         </div>
       </header>
 
@@ -92,7 +96,7 @@ export default function App() {
 
         {page === 'kontak' && <section className="contact-page"><button className="back-link" onClick={() => navigate('beranda')}><ArrowLeft size={15} /> KEMBALI KE BERANDA</button><p className="eyebrow">WE WOULD LOVE TO HEAR FROM YOU</p><h1 className="page-title">Let's stay<br /><em>connected.</em></h1><p className="page-lead">Punya pertanyaan tentang produk, pemesanan, atau kolaborasi? Hubungi tim ZNB Gallery melalui kanal berikut.</p><div className="contact-card"><Instagram size={25} /><div><b>Instagram</b><span>Ikuti kabar dan koleksi terbaru ZNB Gallery</span><a href="https://instagram.com/" target="_blank" rel="noreferrer">Kunjungi Instagram <ArrowRight size={14} /></a></div></div><div className="contact-card"><ShoppingBag size={25} /><div><b>Layanan pelanggan</b><span>Informasi pemesanan dan ketersediaan produk</span><p>Kontak WhatsApp akan ditambahkan setelah nomor resmi toko dikonfirmasi.</p></div></div></section>}
 
-        {page === 'keranjang' && <section className="cart-page section-wrap"><button className="back-link" onClick={() => navigate('koleksi')}><ArrowLeft size={15} /> LANJUT BELANJA</button><p className="eyebrow">YOUR SELECTED PIECES</p><h1 className="page-title">Shopping Bag<span>.</span></h1>{cart.length === 0 ? <div className="empty-cart"><ShoppingBag size={38} /><h2>Keranjangmu masih kosong</h2><p>Temukan produk favoritmu dan tambahkan ke keranjang.</p><button className="dark-cta" onClick={() => navigate('koleksi')}>MULAI BELANJA <ArrowRight size={16} /></button></div> : <div className="cart-layout"><div className="cart-items">{cart.map((item, index) => <article className="cart-item" key={index}><img src={item.image} alt={item.name} /><div className="cart-item-info"><small>{item.category}</small><b>{item.name}</b><strong>{money(item.price)}</strong><button onClick={() => removeFromCart(index)}><Trash2 size={14} /> Hapus</button></div></article>)}</div><aside className="cart-total"><h2>Ringkasan Pesanan</h2><p><span>{cart.length} produk</span><b>{money(cartTotal)}</b></p><p className="total-line"><span>Total sementara</span><strong>{money(cartTotal)}</strong></p><button onClick={() => setNotice('Checkout online akan diaktifkan setelah integrasi pembayaran selesai.')}>LANJUT CHECKOUT <ArrowRight size={15} /></button><small>Biaya pengiriman dihitung pada tahap checkout.</small></aside></div>}</section>}
+        {page === 'keranjang' && <section className="cart-page section-wrap"><button className="back-link" onClick={() => navigate('koleksi')}><ArrowLeft size={15} /> LANJUT BELANJA</button><p className="eyebrow">YOUR SELECTED PIECES</p><h1 className="page-title">Shopping Bag<span>.</span></h1>{cart.length === 0 ? <div className="empty-cart"><ShoppingBag size={38} /><h2>Keranjangmu masih kosong</h2><p>Temukan produk favoritmu dan tambahkan ke keranjang.</p><button className="dark-cta" onClick={() => navigate('koleksi')}>MULAI BELANJA <ArrowRight size={16} /></button></div> : <div className="cart-layout"><div className="cart-items">{cart.map((item) => <article className="cart-item" key={item.id}><img src={item.image} alt={item.name} /><div className="cart-item-info"><small>{item.category}</small><b>{item.name}</b><strong>{money(item.price * item.quantity)}</strong><div className="quantity-control"><button aria-label="Kurangi jumlah" onClick={() => changeQuantity(item.id, -1)}><Minus size={13} /></button><span>{item.quantity}</span><button aria-label="Tambah jumlah" onClick={() => changeQuantity(item.id, 1)}><Plus size={13} /></button></div><button onClick={() => removeFromCart(item.id)}><Trash2 size={14} /> Hapus</button></div></article>)}</div><aside className="cart-total"><h2>Ringkasan Pesanan</h2><p><span>{cartCount} produk</span><b>{money(cartTotal)}</b></p><p className="total-line"><span>Total sementara</span><strong>{money(cartTotal)}</strong></p><button onClick={() => setNotice('Checkout online akan diaktifkan setelah integrasi pembayaran selesai.')}>LANJUT CHECKOUT <ArrowRight size={15} /></button><small>Biaya pengiriman dihitung pada tahap checkout.</small></aside></div>}</section>}
       </main>
 
       <footer className="footer"><button className="wordmark footer-mark" onClick={() => navigate('beranda')}><span>ZNB</span><small>GALLERY</small></button><p>Wear your own story.</p><small>© {new Date().getFullYear()} ZNB Gallery. All rights reserved.</small></footer>
