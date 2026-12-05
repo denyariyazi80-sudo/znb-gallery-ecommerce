@@ -335,6 +335,10 @@ def update_order_status(
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
     if order.order_status == "cancelled" and order_status != "cancelled":
         raise HTTPException(status_code=409, detail="Pesanan yang sudah dibatalkan tidak dapat diaktifkan kembali.")
+    if order_status == "shipped" and (not order.shipping_courier or not order.tracking_number):
+        raise HTTPException(status_code=409, detail="Isi nama ekspedisi dan nomor resi sebelum mengubah status menjadi shipped.")
+    if order_status == "completed" and order.payment_status != "paid":
+        raise HTTPException(status_code=409, detail="Pesanan hanya dapat diselesaikan setelah pembayaran dikonfirmasi.")
 
     if order_status == "cancelled" and order.order_status != "cancelled":
         if order.payment_status == "paid":
