@@ -51,3 +51,15 @@ The React checkout form now submits the customer's contact/address details, sele
 After a successful response, the cart is cleared and the order number is displayed. If the API rejects the request (including insufficient stock), the cart remains available and the customer sees the returned error.
 
 The authenticated Admin Dashboard now loads `GET /api/admin/orders` and can update the order status using the PATCH endpoint. Admin login is required for these operations.
+
+
+## Cancellation and payment status safeguards
+
+- Admin may set payment status to `pending`, `paid`, `failed`, or `refunded`.
+- A paid order must be recorded as refunded before it can be cancelled.
+- When an order is changed to `cancelled` for the first time, its quantities are returned to the current product stock. Repeated cancellation does not restore stock twice.
+- A cancelled order cannot be reactivated through the current status endpoint.
+- COD payment can be marked paid by an administrator after payment has actually been collected. Manual transfer and QRIS selections remain pending until the store verifies receipt through its payment channel.
+- The checkout preserves separate order lines for the same product when size or color selections differ, while aggregating quantities for stock validation.
+
+These controls are operational safeguards, not a substitute for an automated payment-provider webhook, refund integration, transaction idempotency, or concurrency testing.
