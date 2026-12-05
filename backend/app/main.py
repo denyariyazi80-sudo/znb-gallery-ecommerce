@@ -359,10 +359,15 @@ def update_order_status(
     order = db.scalar(select(Order).where(Order.order_number == order_number))
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
-    if order.order_status == "cancelled" and order_status != "cancelled":
-        raise HTTPException(status_code=409, detail="Pesanan yang sudah dibatalkan tidak dapat diaktifkan kembali.")
-    if order_status == "cancelled" and order.order_status in {"shipped", "completed"}:
-        raise HTTPException(status_code=409, detail="Pesanan yang sudah dikirim atau selesai tidak dapat dibatalkan melalui dashboard.")
+    allowed_transitions = {
+        "pending": {"processing", "cancelled"},
+        "processing": {"shipped", "cancelled"},
+        "shipped": {"completed"},
+        "completed": set(),
+        "cancelled": set(),
+    }
+    if order_status != order.order_status and order_status not in allowed_transitions.get(order.order_status, set()):
+        raise HTTPException(status_code=409, detail=f"Perubahan status dari {order.order_status} ke {order_status} tidak diizinkan.")
     if order_status == "shipped" and (not order.shipping_courier or not order.tracking_number):
         raise HTTPException(status_code=409, detail="Isi nama ekspedisi dan nomor resi sebelum mengubah status menjadi shipped.")
     if order_status == "completed" and order.payment_status != "paid":
