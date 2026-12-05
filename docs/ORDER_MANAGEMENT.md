@@ -1,0 +1,44 @@
+# Order Management API
+
+This document describes the initial order persistence layer. It is not a payment gateway or shipping integration.
+
+## Customer checkout
+
+`POST /api/orders` creates an order using product IDs and quantities. The backend reads current product prices from the database; client-submitted prices are never accepted. It validates stock, deducts stock in the same database transaction, and stores a product-name/price snapshot in each order item.
+
+Example request:
+
+```json
+{
+  "customer_name": "Nama Pembeli",
+  "customer_phone": "081234567890",
+  "customer_email": "buyer@example.com",
+  "shipping_address": "Jalan, kecamatan, kota, provinsi, kode pos",
+  "customer_notes": "Mohon hubungi sebelum dikirim",
+  "payment_method": "cod",
+  "items": [
+    {"product_id": 1, "quantity": 2, "size": "L", "color": "Hitam"}
+  ]
+}
+```
+
+Allowed initial payment method values are `pending` and `cod`. Every new order starts with payment status `pending` and order status `pending`. Shipping cost is initially zero; shipping quotation must be integrated before charging a delivery fee.
+
+A successful response includes the generated order number, item snapshots, subtotal and total. A missing product returns HTTP 404; insufficient stock returns HTTP 409. The database transaction rolls back if order creation fails.
+
+## Admin order operations
+
+- `GET /api/admin/orders` lists orders newest first. Requires `Authorization: Bearer <admin-token>`.
+- `PATCH /api/admin/orders/{order_number}/status?order_status=processing` changes order status. Requires admin authentication.
+
+Allowed order statuses: `pending`, `processing`, `shipped`, `completed`, `cancelled`.
+
+Customer order details are not exposed through a public order-number lookup endpoint because they contain personal information.
+
+## Important limitations before production
+
+- No payment provider is connected; do not mark an order paid based on browser input.
+- No courier quote, shipping charge, label, or tracking integration exists yet.
+- Stock is deducted when the order is created. Cancellation/refund stock-restoration workflow must be implemented before live operation.
+- Add database migrations, concurrency-safe stock reservation, idempotency protection, rate limiting, audit logs, and automated tests before production.
+- SQLite is suitable only for local development or a carefully evaluated low-traffic deployment; select and configure persistent production storage before launch.
