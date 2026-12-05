@@ -84,7 +84,7 @@ export default function AdminDashboard() {
     const tracking_number = window.prompt('Masukkan nomor resi:');
     if (!tracking_number || !tracking_number.trim()) return;
     const shippingCostInput = window.prompt('Masukkan ongkos kirim dalam rupiah (angka saja):', '0');
-    if (shippingCostInput === null || !/^\\d+$/.test(shippingCostInput.trim())) { setMessage('Ongkos kirim harus berupa angka rupiah.'); return; }
+    if (shippingCostInput === null || !/^\d+$/.test(shippingCostInput.trim())) { setMessage('Ongkos kirim harus berupa angka rupiah.'); return; }
     try {
       const response = await fetch(API_BASE + '/api/admin/orders/' + encodeURIComponent(orderNumber) + '/shipping', {
         method: 'PATCH',
