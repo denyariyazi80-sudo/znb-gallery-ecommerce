@@ -10,6 +10,7 @@ from jose import JWTError, jwt
 from pwdlib import PasswordHash
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, create_engine, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./znb_gallery.db")
@@ -68,6 +69,7 @@ class Order(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     order_number: Mapped[str] = mapped_column(String(40), unique=True, index=True, nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True)
     customer_name: Mapped[str] = mapped_column(String(160), nullable=False)
     customer_phone: Mapped[str] = mapped_column(String(30), nullable=False)
     customer_email: Mapped[str | None] = mapped_column(String(180), nullable=True)
@@ -115,6 +117,7 @@ class OrderCreateInput(BaseModel):
     customer_notes: str | None = Field(default=None, max_length=1000)
     items: list[OrderItemInput] = Field(min_length=1, max_length=30)
     payment_method: str = Field(default="manual_transfer", pattern="^(manual_transfer|qris_manual|cod)$")
+    idempotency_key: str | None = Field(default=None, min_length=16, max_length=100)
 
 
 class OrderItemOutput(BaseModel):
@@ -276,6 +279,12 @@ def admin_me(current_admin: str = Depends(get_current_admin)):
 
 @app.post("/api/orders", response_model=OrderOutput, status_code=status.HTTP_201_CREATED)
 def create_order(payload: OrderCreateInput, db: Session = Depends(get_db)):
+    # Return the original order on a retried request so stock is never reserved twice.
+    if payload.idempotency_key:
+        existing_order = db.scalar(select(Order).where(Order.idempotency_key == payload.idempotency_key))
+        if existing_order:
+            return existing_order
+
     # Aggregate quantities only for stock validation; preserve each size/color line in the order.
     quantities: dict[int, int] = {}
     for item in payload.items:
@@ -320,6 +329,7 @@ def create_order(payload: OrderCreateInput, db: Session = Depends(get_db)):
 
         order = Order(
             order_number="ZNB-" + datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + secrets.token_hex(6).upper(),
+            idempotency_key=payload.idempotency_key,
             customer_name=payload.customer_name,
             customer_phone=payload.customer_phone,
             customer_email=payload.customer_email,
@@ -337,6 +347,14 @@ def create_order(payload: OrderCreateInput, db: Session = Depends(get_db)):
         db.commit()
         db.refresh(order)
         return order
+    except IntegrityError:
+        db.rollback()
+        # A concurrent retry may have inserted the same key after our initial lookup.
+        if payload.idempotency_key:
+            existing_order = db.scalar(select(Order).where(Order.idempotency_key == payload.idempotency_key))
+            if existing_order:
+                return existing_order
+        raise HTTPException(status_code=409, detail="Permintaan pesanan bentrok. Silakan ulangi dengan kunci checkout baru.")
     except Exception:
         db.rollback()
         raise
