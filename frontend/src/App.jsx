@@ -8,7 +8,7 @@ const initialProducts = [
   { id: 3, name: 'Gamis Minimalis', category: 'Gamis', price: 259000, tag: 'BEST SELLER', image: 'https://levoilestores.com/cdn/shop/collections/AVu9pdmQRqD0DrlNkN8XGafC1OuyUZ0If0JOhPEp.jpg?v=1769328371' },
   { id: 4, name: 'Set Muslimah', category: 'Setelan Muslimah', price: 349000, tag: 'KOLEKSI PILIHAN', image: 'https://mersicosmetics.com/cdn/shop/articles/how-to-dress-modestly-and-fashionably-a-guide-for-muslim-women-689408.jpg?v=1730383226&width=1500' },
 ];
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\\/$/, '');
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, '');
 const money = (value) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value);
 const routeFromPath = () => {
   const path = window.location.pathname.replace(/\/$/, '') || '/';
