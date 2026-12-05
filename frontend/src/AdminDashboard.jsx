@@ -248,6 +248,7 @@ export default function AdminDashboard() {
         <div className="admin-form-row"><label>Ukuran<input value={form.sizes} onChange={e => setForm({ ...form, sizes: e.target.value })} placeholder="S, M, L, XL" /></label><label>Warna<input value={form.colors} onChange={e => setForm({ ...form, colors: e.target.value })} placeholder="Hitam, Mocca..." /></label></div>
         <label>Deskripsi produk<textarea rows="4" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Bahan, detail, ukuran, keunggulan produk" /></label>
         <button className="dark-cta" type="submit" disabled={saving}>{saving ? 'MENYIMPAN...' : editingId ? 'SIMPAN PERUBAHAN' : 'SIMPAN KE DATABASE'} <Plus size={15} /></button>
+        {editingId && <button type="button" className="back-link" onClick={cancelEdit}>BATAL EDIT</button>}
         {message && <p className="admin-message">{message}</p>}
       </form>
       <div className="agent-panel">
