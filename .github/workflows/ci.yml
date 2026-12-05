@@ -26,6 +26,11 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: Install backend dependencies
         run: pip install -r requirements.txt
+      - name: Verify fresh database migration
+        env:
+          DATABASE_URL: sqlite:///./ci_migration.db
+          AUTO_CREATE_TABLES: "false"
+        run: alembic upgrade head
       - name: Run backend tests
         env:
           DATABASE_URL: sqlite:///./ci_test.db
