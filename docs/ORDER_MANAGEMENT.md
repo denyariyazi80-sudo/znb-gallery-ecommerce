@@ -22,7 +22,7 @@ Example request:
 }
 ```
 
-Allowed initial payment method values are `pending` and `cod`. Every new order starts with payment status `pending` and order status `pending`. Shipping cost is initially zero; shipping quotation must be integrated before charging a delivery fee.
+Allowed initial payment method values are `manual_transfer`, `qris_manual`, and `cod`. Every new order starts with payment status `pending` and order status `pending`. Shipping cost is initially zero; shipping quotation must be integrated before charging a delivery fee.
 
 A successful response includes the generated order number, item snapshots, subtotal and total. A missing product returns HTTP 404; insufficient stock returns HTTP 409. The database transaction rolls back if order creation fails.
 
@@ -37,11 +37,11 @@ Customer order details are not exposed through a public order-number lookup endp
 
 ## Important limitations before production
 
-- No payment provider is connected; do not mark an order paid based on browser input.
+- No payment provider is connected; do not mark an order paid based on browser input. Transfer and QRIS are manual verification flows only.
 - No courier quote, shipping charge, label, or tracking integration exists yet.
-- Stock is deducted when the order is created. Cancellation/refund stock-restoration workflow must be implemented before live operation.
-- Add database migrations, concurrency-safe stock reservation, idempotency protection, rate limiting, audit logs, and automated tests before production.
-- SQLite is suitable only for local development or a carefully evaluated low-traffic deployment; select and configure persistent production storage before launch.
+- Stock is deducted when the order is created. Cancellation restores stock once when the order is eligible for cancellation; paid orders require a refund status first.
+- Concurrency-safe stock reservation, idempotency protection, rate limiting, audit logs, and load/concurrency tests remain required before production.
+- SQLite is intended for local development. Use managed persistent PostgreSQL for production and follow `docs/DATABASE_OPERATIONS.md` for migration and backup procedures.
 
 
 ## Frontend integration
