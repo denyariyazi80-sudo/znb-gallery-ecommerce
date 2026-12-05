@@ -64,3 +64,27 @@
 .quantity-control{display:inline-flex;align-items:center;border:1px solid var(--line);height:30px;margin-top:2px}
 .quantity-control button{width:30px;height:28px;display:grid;place-items:center;border:0;background:transparent;color:var(--ink);padding:0}
 .quantity-control span{min-width:27px;text-align:center;font-size:11px}
+
+.product-name-link{border:0;background:transparent;padding:0;text-align:left;color:var(--ink);font-size:12px;font-weight:500;cursor:pointer}
+.product-name-link:hover{text-decoration:underline;color:var(--accent)}
+.product-detail{padding-top:55px;min-height:65vh}
+.product-detail-layout{display:grid;grid-template-columns:1fr 1fr;gap:8%;align-items:center;padding-bottom:70px}
+.product-detail-layout>img{width:100%;max-height:650px;object-fit:cover}
+.product-detail-copy{padding:25px 0}
+.detail-price{display:block;font-size:18px;margin:18px 0}
+.detail-note{font-size:10px;color:#928e84;line-height:1.8;margin-top:22px}
+.checkout-page{padding-top:55px;min-height:65vh}
+.checkout-layout{display:grid;grid-template-columns:1.4fr 1fr;gap:50px;align-items:start;padding:15px 0 80px}
+.checkout-form{display:flex;flex-direction:column;gap:17px}
+.checkout-form h2{font:500 25px 'Playfair Display',serif;margin:0 0 8px}
+.checkout-form label{display:flex;flex-direction:column;gap:8px;font-size:11px;color:#68655e}
+.checkout-form input,.checkout-form textarea{width:100%;border:1px solid #ddd9d0;background:#fff;padding:13px;font:inherit;font-size:12px;color:var(--ink);outline-color:var(--accent);resize:vertical}
+.checkout-form .dark-cta{align-self:flex-start}
+.checkout-layout .cart-total p span{max-width:65%;line-height:1.6}
+@media(max-width:620px){
+ .product-detail{padding-top:38px}
+ .product-detail-layout{grid-template-columns:1fr;gap:25px}
+ .product-detail-layout>img{max-height:470px}
+ .checkout-page{padding-top:38px}
+ .checkout-layout{grid-template-columns:1fr;gap:25px}
+}
