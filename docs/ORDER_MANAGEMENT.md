@@ -74,3 +74,12 @@ An order cannot move to `shipped` until courier and tracking details exist. An o
 ## Automated checks
 
 GitHub Actions runs the backend pytest suite and frontend Vite production build on pushes to the development branch and pull requests targeting `main`. The test suite covers checkout pricing/stock, admin authentication, cancellation stock restoration, payment rules, and shipping operations.
+
+
+## Customer order tracking
+
+`GET /api/orders/{order_number}/status?phone={customer_phone}` returns limited order progress information only when both the order number and the exact checkout phone number match. It does not return the customer's name, email, or shipping address. The React site provides a "Lacak Pesanan" page for this lookup.
+
+## Product variants
+
+The product detail page requires the customer to choose configured sizes and/or colors before adding that product to the cart. Cart lines are distinguished by product ID, size, and color, so different variants remain separate during checkout and are persisted as separate order items.
