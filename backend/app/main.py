@@ -149,6 +149,19 @@ class OrderOutput(BaseModel):
     items: list[OrderItemOutput]
 
 
+class CustomerOrderStatusOutput(BaseModel):
+    order_number: str
+    order_status: str
+    payment_status: str
+    payment_method: str
+    subtotal: int
+    shipping_cost: int
+    total: int
+    shipping_courier: str | None
+    tracking_number: str | None
+    created_at: datetime
+
+
 class ShippingUpdateInput(BaseModel):
     shipping_courier: str = Field(min_length=2, max_length=60)
     tracking_number: str = Field(min_length=4, max_length=100)
@@ -314,6 +327,18 @@ def create_order(payload: OrderCreateInput, db: Session = Depends(get_db)):
     except Exception:
         db.rollback()
         raise
+
+
+@app.get("/api/orders/{order_number}/status", response_model=CustomerOrderStatusOutput)
+def customer_order_status(
+    order_number: str,
+    phone: str = Query(min_length=8, max_length=30),
+    db: Session = Depends(get_db),
+):
+    order = db.scalar(select(Order).where(Order.order_number == order_number))
+    if not order or order.customer_phone.strip() != phone.strip():
+        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan. Periksa nomor pesanan dan WhatsApp.")
+    return order
 
 
 @app.get("/api/admin/orders", response_model=list[OrderOutput])
