@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Search, ShoppingBag, Menu, X, Heart, Instagram, ChevronDown, ArrowLeft, Plus, Minus, Trash2 } from 'lucide-react';
 
-const products = [
-  { id: 1, name: 'The Everyday Shirt', category: 'Atasan', price: 189000, tag: 'BEST SELLER', image: 'https://images.unsplash.com/photo-1598554747436-c9293d6a588f?auto=format&fit=crop&w=900&q=85' },
-  { id: 2, name: 'Soft Form Outer', category: 'Outerwear', price: 279000, tag: 'NEW ARRIVAL', image: 'https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=900&q=85' },
-  { id: 3, name: 'Essential Daily Bag', category: 'Aksesori', price: 219000, tag: 'POPULAR', image: 'https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=900&q=85' },
-  { id: 4, name: 'Modern Classic Set', category: 'Setelan', price: 329000, tag: 'LIMITED', image: 'https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=900&q=85' },
+const initialProducts = [
+  { id: 1, name: 'Abaya Elegan', category: 'Abaya', price: 289000, tag: 'KOLEKSI PILIHAN', image: 'https://images.unsplash.com/photo-1583391733958-6c78276477e3?auto=format&fit=crop&w=900&q=85' },
+  { id: 2, name: 'Kaftan Daily', category: 'Kaftan', price: 325000, tag: 'NEW ARRIVAL', image: 'https://images.unsplash.com/photo-1590736969955-71cc94901144?auto=format&fit=crop&w=900&q=85' },
+  { id: 3, name: 'Gamis Minimalis', category: 'Gamis', price: 259000, tag: 'BEST SELLER', image: 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=900&q=85' },
+  { id: 4, name: 'Set Muslimah', category: 'Setelan Muslimah', price: 349000, tag: 'KOLEKSI PILIHAN', image: 'https://images.unsplash.com/photo-1603217192097-13c306522271?auto=format&fit=crop&w=900&q=85' },
 ];
 const money = (value) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value);
 const routeFromPath = () => {
@@ -16,6 +16,7 @@ const routeFromPath = () => {
 
 export default function App() {
   const [page, setPage] = useState(routeFromPath);
+  const [catalog, setCatalog] = useState(() => { try { return JSON.parse(localStorage.getItem('znb-products') || 'null') || initialProducts; } catch { return initialProducts; } });
   const [cart, setCart] = useState(() => { try { return JSON.parse(localStorage.getItem('znb-cart') || '[]'); } catch { return []; } });
   const [category, setCategory] = useState('Semua');
   const [query, setQuery] = useState('');
@@ -39,11 +40,12 @@ export default function App() {
   };
 
   useEffect(() => { localStorage.setItem("znb-cart", JSON.stringify(cart)); }, [cart]);
+  useEffect(() => { localStorage.setItem('znb-products', JSON.stringify(catalog)); }, [catalog]);
 
-  const visibleProducts = useMemo(() => products.filter((product) =>
+  const visibleProducts = useMemo(() => catalog.filter((product) =>
     (category === 'Semua' || product.category === category) &&
     product.name.toLowerCase().includes(query.toLowerCase())
-  ), [category, query]);
+  ), [catalog, category, query]);
   const addToCart = (product) => {
     setCart((current) => { const found = current.find((item) => item.id === product.id); return found ? current.map((item) => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item) : [...current, { ...product, quantity: 1 }]; });
     setNotice(product.name + ' ditambahkan ke keranjang');
@@ -57,7 +59,7 @@ export default function App() {
   const ProductGrid = ({ compact = false }) => (
     <>
       <div className="product-grid">
-        {(compact ? products.slice(0, 4) : visibleProducts).map((product) => (
+        {(compact ? catalog.slice(0, 4) : visibleProducts).map((product) => (
           <article className="product-card" key={product.id}>
             <div className="product-image-wrap" onClick={() => navigate('produk', product.id)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter') navigate('produk', product.id); }}><img src={product.image} alt={product.name} /><span className="product-tag">{product.tag}</span><button className="favorite" aria-label="Simpan produk" onClick={(event) => event.stopPropagation()}><Heart size={17} /></button><button className="quick-add" onClick={(event) => { event.stopPropagation(); addToCart(product); }}>+ TAMBAH KE KERANJANG</button></div>
             <div className="product-info"><div><p className="product-category">{product.category}</p><button className="product-name-link" onClick={() => navigate('produk', product.id)}>{product.name}</button></div><strong>{money(product.price)}</strong></div>
@@ -93,10 +95,10 @@ export default function App() {
           <section className="editorial"><div className="editorial-image"><img src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=1200&q=85" alt="Inspirasi gaya ZNB Gallery" /></div><div className="editorial-copy"><p className="eyebrow light">A LITTLE NOTE FROM US</p><h2>Everyday pieces.<br /><em>Endless stories.</em></h2><p>Kurasi pilihan untuk menemani langkahmu, dari hari yang sederhana hingga momen yang istimewa.</p><button className="light-cta" onClick={() => navigate('koleksi')}>TEMUKAN GAYAMU <ArrowRight size={17} /></button></div></section>
         </>}
 
-        {page === 'koleksi' && <section className="page-content section-wrap"><button className="back-link" onClick={() => navigate('beranda')}><ArrowLeft size={15} /> KEMBALI KE BERANDA</button><p className="eyebrow">PICK YOUR FAVORITE</p><h1 className="page-title">Our Collection<span>.</span></h1><p className="page-lead">Temukan koleksi pilihan untuk melengkapi gaya sehari-harimu.</p><div className="filters">{['Semua', 'Atasan', 'Outerwear', 'Aksesori', 'Setelan'].map((item) => <button key={item} className={category === item ? 'filter active' : 'filter'} onClick={() => setCategory(item)}>{item}</button>)}<button className="sort-button">Terbaru <ChevronDown size={15} /></button></div><ProductGrid /></section>}
+        {page === 'koleksi' && <section className="page-content section-wrap"><button className="back-link" onClick={() => navigate('beranda')}><ArrowLeft size={15} /> KEMBALI KE BERANDA</button><p className="eyebrow">PICK YOUR FAVORITE</p><h1 className="page-title">Our Collection<span>.</span></h1><p className="page-lead">Temukan koleksi pilihan untuk melengkapi gaya sehari-harimu.</p><div className="filters">{['Semua', 'Abaya', 'Kaftan', 'Gamis', 'Setelan Muslimah', 'Hijab', 'Mukena'].map((item) => <button key={item} className={category === item ? 'filter active' : 'filter'} onClick={() => setCategory(item)}>{item}</button>)}<button className="sort-button">Terbaru <ChevronDown size={15} /></button></div><ProductGrid /></section>}
 
 
-        {page.startsWith('produk-') && (() => { const product = products.find((item) => item.id === Number(page.split('-')[1])); return product ? <section className="product-detail section-wrap"><button className="back-link" onClick={() => navigate('koleksi')}><ArrowLeft size={15} /> KEMBALI KE KOLEKSI</button><div className="product-detail-layout"><img src={product.image} alt={product.name} /><div className="product-detail-copy"><p className="eyebrow">{product.tag}</p><p className="product-category">{product.category}</p><h1 className="page-title">{product.name}</h1><strong className="detail-price">{money(product.price)}</strong><p className="page-lead">Pilihan fashion ZNB Gallery untuk melengkapi gaya sehari-hari. Informasi ukuran, warna, dan ketersediaan akan dikonfirmasi sesuai katalog resmi toko.</p><button className="dark-cta" onClick={() => { addToCart(product); navigate('keranjang'); }}>TAMBAH KE KERANJANG <ShoppingBag size={16} /></button><p className="detail-note">Foto dan informasi produk pada tahap ini masih berupa contoh demo.</p></div></div></section> : <section className="section-wrap"><h1>Produk tidak ditemukan</h1><button className="dark-cta" onClick={() => navigate('koleksi')}>LIHAT KOLEKSI</button></section>; })()}
+        {page.startsWith('produk-') && (() => { const product = catalog.find((item) => item.id === Number(page.split('-')[1])); return product ? <section className="product-detail section-wrap"><button className="back-link" onClick={() => navigate('koleksi')}><ArrowLeft size={15} /> KEMBALI KE KOLEKSI</button><div className="product-detail-layout"><img src={product.image} alt={product.name} /><div className="product-detail-copy"><p className="eyebrow">{product.tag}</p><p className="product-category">{product.category}</p><h1 className="page-title">{product.name}</h1><strong className="detail-price">{money(product.price)}</strong><p className="page-lead">Pilihan fashion ZNB Gallery untuk melengkapi gaya sehari-hari. Informasi ukuran, warna, dan ketersediaan akan dikonfirmasi sesuai katalog resmi toko.</p><button className="dark-cta" onClick={() => { addToCart(product); navigate('keranjang'); }}>TAMBAH KE KERANJANG <ShoppingBag size={16} /></button><p className="detail-note">Foto dan informasi produk pada tahap ini masih berupa contoh demo.</p></div></div></section> : <section className="section-wrap"><h1>Produk tidak ditemukan</h1><button className="dark-cta" onClick={() => navigate('koleksi')}>LIHAT KOLEKSI</button></section>; })()}
 
         {page === 'checkout' && <section className="checkout-page section-wrap"><button className="back-link" onClick={() => navigate('keranjang')}><ArrowLeft size={15} /> KEMBALI KE KERANJANG</button><p className="eyebrow">ALMOST YOURS</p><h1 className="page-title">Checkout<span>.</span></h1>{cart.length === 0 ? <div className="empty-cart"><h2>Keranjang masih kosong</h2><button className="dark-cta" onClick={() => navigate('koleksi')}>MULAI BELANJA</button></div> : <div className="checkout-layout"><form className="checkout-form" onSubmit={(event) => { event.preventDefault(); setNotice('Data checkout demo berhasil diperiksa. Pesanan belum dikirim dan pembayaran belum diproses.'); }}><h2>Informasi penerima</h2><label>Nama lengkap<input required value={customer.name} onChange={(event) => setCustomer({ ...customer, name: event.target.value })} placeholder="Nama penerima" /></label><label>Nomor WhatsApp<input required type="tel" value={customer.phone} onChange={(event) => setCustomer({ ...customer, phone: event.target.value })} placeholder="08xxxxxxxxxx" /></label><label>Email (opsional)<input type="email" value={customer.email} onChange={(event) => setCustomer({ ...customer, email: event.target.value })} placeholder="nama@email.com" /></label><label>Alamat lengkap<textarea required rows="4" value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} placeholder="Jalan, nomor rumah, kecamatan, kota, kode pos" /></label><label>Catatan pesanan (opsional)<textarea rows="2" value={customer.notes} onChange={(event) => setCustomer({ ...customer, notes: event.target.value })} placeholder="Catatan tambahan" /></label><button className="dark-cta" type="submit">PERIKSA DATA PESANAN <ArrowRight size={15} /></button><p className="detail-note">Tahap demo: belum membuat pesanan ke server atau memproses pembayaran.</p></form><aside className="cart-total"><h2>Ringkasan Pesanan</h2>{cart.map((item) => <p key={item.id}><span>{item.name} × {item.quantity}</span><b>{money(item.price * item.quantity)}</b></p>)}<p className="total-line"><span>Total sementara</span><strong>{money(cartTotal)}</strong></p><small>Ongkos kirim dan metode pembayaran akan tersedia setelah integrasi layanan selesai.</small></aside></div>}</section>}
 
