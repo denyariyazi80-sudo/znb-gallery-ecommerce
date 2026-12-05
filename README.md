@@ -10,6 +10,7 @@ Website e-commerce fashion ZNB Gallery dengan frontend React/Vite dan backend Fa
 - `docs/ADMIN_AUTHENTICATION.md`: konfigurasi akun admin.
 - `docs/ORDER_MANAGEMENT.md`: alur transaksi dan endpoint pesanan.
 - `docs/DATABASE_OPERATIONS.md`: migrasi, database persisten, dan backup.
+- `docs/PAYMENT_SHIPPING_INTEGRATION.md`: rancangan integrasi payment gateway, ekspedisi, dan COD.
 - `backend/migrations/`: versi skema database Alembic.
 
 ## Menjalankan backend secara lokal
