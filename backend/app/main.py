@@ -152,6 +152,7 @@ class OrderOutput(BaseModel):
 class ShippingUpdateInput(BaseModel):
     shipping_courier: str = Field(min_length=2, max_length=60)
     tracking_number: str = Field(min_length=4, max_length=100)
+    shipping_cost: int = Field(default=0, ge=0, le=10000000)
 
 
 class AdminLoginInput(BaseModel):
@@ -335,6 +336,8 @@ def update_order_status(
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
     if order.order_status == "cancelled" and order_status != "cancelled":
         raise HTTPException(status_code=409, detail="Pesanan yang sudah dibatalkan tidak dapat diaktifkan kembali.")
+    if order_status == "cancelled" and order.order_status in {"shipped", "completed"}:
+        raise HTTPException(status_code=409, detail="Pesanan yang sudah dikirim atau selesai tidak dapat dibatalkan melalui dashboard.")
     if order_status == "shipped" and (not order.shipping_courier or not order.tracking_number):
         raise HTTPException(status_code=409, detail="Isi nama ekspedisi dan nomor resi sebelum mengubah status menjadi shipped.")
     if order_status == "completed" and order.payment_status != "paid":
@@ -365,6 +368,8 @@ def update_payment_status(
     order = db.scalar(select(Order).where(Order.order_number == order_number))
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
+    if order.order_status == "cancelled" and payment_status == "paid":
+        raise HTTPException(status_code=409, detail="Pesanan yang dibatalkan tidak dapat ditandai lunas.")
     if payment_status == "refunded" and order.payment_status != "paid":
         raise HTTPException(status_code=409, detail="Refund hanya dapat dicatat untuk pesanan yang sudah dibayar.")
     order.payment_status = payment_status
@@ -387,6 +392,8 @@ def update_order_shipping(
         raise HTTPException(status_code=409, detail="Pesanan yang dibatalkan tidak dapat dikirim.")
     order.shipping_courier = payload.shipping_courier.strip()
     order.tracking_number = payload.tracking_number.strip()
+    order.shipping_cost = payload.shipping_cost
+    order.total = order.subtotal + payload.shipping_cost
     if order.order_status == "pending":
         order.order_status = "processing"
     db.commit()
