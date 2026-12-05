@@ -390,6 +390,8 @@ def update_order_shipping(
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
     if order.order_status == "cancelled":
         raise HTTPException(status_code=409, detail="Pesanan yang dibatalkan tidak dapat dikirim.")
+    if order.payment_status == "paid" and payload.shipping_cost != order.shipping_cost:
+        raise HTTPException(status_code=409, detail="Ongkos kirim tidak dapat diubah setelah pembayaran dikonfirmasi.")
     order.shipping_courier = payload.shipping_courier.strip()
     order.tracking_number = payload.tracking_number.strip()
     order.shipping_cost = payload.shipping_cost
