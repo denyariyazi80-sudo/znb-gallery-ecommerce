@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2, Bot, Package, ShoppingBag, Sparkles, RefreshCw } from 'lucide-react';
+import { Plus, Trash2, Bot, Package, ShoppingBag, Sparkles, RefreshCw, LogOut } from 'lucide-react';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
 const initialForm = { name: '', category: 'Abaya', price: '', stock: '', image_url: '', description: '', sizes: '', colors: '', tag: 'PRODUK BARU' };
@@ -12,6 +12,9 @@ export default function AdminDashboard() {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [token, setToken] = useState(() => localStorage.getItem('znb-admin-token') || '');
+  const [loginForm, setLoginForm] = useState({ username: '', password: '' });
+  const [authChecking, setAuthChecking] = useState(true);
 
   const loadProducts = async () => {
     setLoading(true);
@@ -28,7 +31,56 @@ export default function AdminDashboard() {
     }
   };
 
-  useEffect(() => { loadProducts(); }, []);
+  useEffect(() => {
+    const verifySession = async () => {
+      if (!token) { setAuthChecking(false); return; }
+      try {
+        const response = await fetch(API_BASE + '/api/auth/me', {
+          headers: { Authorization: 'Bearer ' + token },
+        });
+        if (!response.ok) throw new Error('Sesi admin tidak berlaku.');
+        await loadProducts();
+      } catch {
+        localStorage.removeItem('znb-admin-token');
+        setToken('');
+        setMessage('Sesi admin berakhir. Silakan login kembali.');
+      } finally {
+        setAuthChecking(false);
+      }
+    };
+    verifySession();
+  }, []);
+
+  const login = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setMessage('');
+    try {
+      const response = await fetch(API_BASE + '/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(loginForm),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Login gagal.');
+      localStorage.setItem('znb-admin-token', data.access_token);
+      setToken(data.access_token);
+      setLoginForm({ username: '', password: '' });
+      setMessage('Login admin berhasil.');
+      await loadProducts();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setSaving(false);
+      setAuthChecking(false);
+    }
+  };
+
+  const logout = () => {
+    localStorage.removeItem('znb-admin-token');
+    setToken('');
+    setMessage('Kamu sudah logout.');
+  };
 
   const save = async (event) => {
     event.preventDefault();
@@ -37,7 +89,7 @@ export default function AdminDashboard() {
     try {
       const response = await fetch(API_BASE + '/api/products', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
         body: JSON.stringify(toPayload(form)),
       });
       if (!response.ok) {
@@ -58,7 +110,7 @@ export default function AdminDashboard() {
   const remove = async (id) => {
     if (!window.confirm('Hapus produk ini dari database?')) return;
     try {
-      const response = await fetch(API_BASE + '/api/products/' + id, { method: 'DELETE' });
+      const response = await fetch(API_BASE + '/api/products/' + id, { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } });
       if (!response.ok) throw new Error('HTTP ' + response.status);
       setProducts((current) => current.filter((item) => item.id !== id));
       setMessage('Produk berhasil dihapus dari database.');
@@ -67,10 +119,24 @@ export default function AdminDashboard() {
     }
   };
 
+  if (authChecking) return <section className="admin-page section-wrap"><p className="page-lead">Memeriksa sesi administrator...</p></section>;
+
+  if (!token) return <section className="admin-page section-wrap">
+    <p className="eyebrow">ZNB GALLERY MANAGEMENT</p>
+    <h1 className="page-title">Admin Login<span>.</span></h1>
+    <p className="page-lead">Masuk untuk mengelola katalog dan operasional toko.</p>
+    <form className="admin-form" onSubmit={login}>
+      <label>Username admin<input required autoComplete="username" value={loginForm.username} onChange={e => setLoginForm({ ...loginForm, username: e.target.value })} /></label>
+      <label>Password<input required type="password" autoComplete="current-password" value={loginForm.password} onChange={e => setLoginForm({ ...loginForm, password: e.target.value })} /></label>
+      <button className="dark-cta" type="submit" disabled={saving}>{saving ? 'MEMERIKSA...' : 'LOGIN ADMIN'}</button>
+      {message && <p className="admin-message" role="status">{message}</p>}
+    </form>
+  </section>;
+
   return <section className="admin-page section-wrap">
     <p className="eyebrow">ZNB GALLERY MANAGEMENT</p>
     <h1 className="page-title">Admin Dashboard<span>.</span></h1>
-    <p className="page-lead">Pusat pengelolaan toko dan sumber data untuk MAI Agentic Commerce.</p>
+    <p className="page-lead">Pusat pengelolaan toko dan sumber data untuk MAI Agentic Commerce.</p><button className="back-link" onClick={logout}><LogOut size={14}/> LOGOUT ADMIN</button>
     <div className="admin-overview">
       <div><Package /><small>Produk di database</small><strong>{products.length}</strong></div>
       <div><ShoppingBag /><small>Area operasional</small><strong>Pesanan & stok</strong></div>
@@ -101,6 +167,6 @@ export default function AdminDashboard() {
     </div>
     <div className="admin-list-heading"><h2 className="admin-list-title">Katalog dari database server</h2><button onClick={loadProducts}><RefreshCw size={14}/> Refresh</button></div>
     {loading ? <p className="page-lead">Memuat produk...</p> : products.length === 0 ? <p className="page-lead">Belum ada produk di database.</p> : <div className="admin-product-list">{products.map(item => <div key={item.id}><img src={item.image || 'https://amirahboutique.com/cdn/shop/files/210BF45C-7E9D-4068-83FE-3497B5A36359.jpg?v=1739832734'} alt={item.name} /><span><b>{item.name}</b><small>{item.category} · Rp {Number(item.price).toLocaleString('id-ID')} · Stok {item.stock}</small></span><button onClick={() => remove(item.id)}><Trash2 size={14} /> Hapus</button></div>)}</div>}
-    <p className="detail-note">Prototipe integrasi API. Belum ada login admin; jangan publikasikan endpoint pengelolaan sebelum autentikasi dan pembatasan akses diaktifkan.</p>
+    <p className="detail-note">Akses pengelolaan dilindungi login admin. Jangan menyimpan kredensial di source code.</p>
   </section>;
 }
