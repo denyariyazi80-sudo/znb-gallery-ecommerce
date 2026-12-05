@@ -33,7 +33,7 @@ export default function AdminDashboard() {
     }
   };
 
-  const loadOrders = async () => {
+  const loadOrders = async (authToken = token) => {
     setOrdersLoading(true);
     try {
       const response = await fetch(API_BASE + '/api/admin/orders', {
@@ -101,7 +101,7 @@ export default function AdminDashboard() {
       setLoginForm({ username: '', password: '' });
       setMessage('Login admin berhasil.');
       await loadProducts();
-      await loadOrders();
+      await loadOrders(data.access_token);
     } catch (error) {
       setMessage(error.message);
     } finally {
