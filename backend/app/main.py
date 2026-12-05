@@ -114,7 +114,7 @@ class OrderCreateInput(BaseModel):
     shipping_address: str = Field(min_length=10, max_length=2000)
     customer_notes: str | None = Field(default=None, max_length=1000)
     items: list[OrderItemInput] = Field(min_length=1, max_length=30)
-    payment_method: str = Field(default="pending", pattern="^(pending|cod)$")
+    payment_method: str = Field(default="manual_transfer", pattern="^(manual_transfer|qris_manual|cod)$")
 
 
 class OrderItemOutput(BaseModel):
@@ -325,7 +325,37 @@ def update_order_status(
     order = db.scalar(select(Order).where(Order.order_number == order_number))
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
+    if order.order_status == "cancelled" and order_status != "cancelled":
+        raise HTTPException(status_code=409, detail="Pesanan yang sudah dibatalkan tidak dapat diaktifkan kembali.")
+
+    if order_status == "cancelled" and order.order_status != "cancelled":
+        for item in order.items:
+            if item.product_id is not None:
+                product = db.get(Product, item.product_id)
+                if product:
+                    product.stock += item.quantity
+
     order.order_status = order_status
+    db.commit()
+    db.refresh(order)
+    return order
+
+
+@app.patch("/api/admin/orders/{order_number}/payment-status", response_model=OrderOutput)
+def update_payment_status(
+    order_number: str,
+    payment_status: str = Query(pattern="^(pending|paid|failed|refunded)$"),
+    db: Session = Depends(get_db),
+    current_admin: str = Depends(get_current_admin),
+):
+    order = db.scalar(select(Order).where(Order.order_number == order_number))
+    if not order:
+        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
+    if order.payment_method == "cod" and payment_status in {"paid", "refunded"}:
+        raise HTTPException(status_code=409, detail="Pembayaran COD dicatat setelah kurir/toko menerima pembayaran.")
+    if payment_status == "refunded" and order.payment_status != "paid":
+        raise HTTPException(status_code=409, detail="Refund hanya dapat dicatat untuk pesanan yang sudah dibayar.")
+    order.payment_status = payment_status
     db.commit()
     db.refresh(order)
     return order
