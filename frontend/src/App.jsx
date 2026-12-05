@@ -13,7 +13,7 @@ const money = (value) => new Intl.NumberFormat('id-ID', { style: 'currency', cur
 const routeFromPath = () => {
   const path = window.location.pathname.replace(/\/$/, '') || '/';
   if (path.startsWith('/produk/')) return 'produk-' + path.split('/')[2];
-  return ({ '/koleksi': 'koleksi', '/tentang-kami': 'tentang', '/kontak': 'kontak', '/keranjang': 'keranjang', '/checkout': 'checkout', '/admin': 'admin' })[path] || 'beranda';
+  return ({ '/koleksi': 'koleksi', '/tentang-kami': 'tentang', '/kontak': 'kontak', '/keranjang': 'keranjang', '/checkout': 'checkout', '/admin': 'admin', '/lacak-pesanan': 'lacak' })[path] || 'beranda';
 };
 
 export default function App() {
@@ -30,6 +30,10 @@ export default function App() {
   const [completedOrder, setCompletedOrder] = useState(null);
   const [selectedSize, setSelectedSize] = useState('');
   const [selectedColor, setSelectedColor] = useState('');
+  const [trackingForm, setTrackingForm] = useState({ orderNumber: '', phone: '' });
+  const [trackingResult, setTrackingResult] = useState(null);
+  const [trackingLoading, setTrackingLoading] = useState(false);
+  const [trackingError, setTrackingError] = useState('');
 
   useEffect(() => {
     const onPopState = () => { setPage(routeFromPath()); setMenuOpen(false); window.scrollTo(0, 0); };
@@ -38,7 +42,7 @@ export default function App() {
   }, []);
 
   const navigate = (nextPage, id) => {
-    const paths = { beranda: '/', koleksi: '/koleksi', tentang: '/tentang-kami', kontak: '/kontak', keranjang: '/keranjang', checkout: '/checkout', admin: '/admin' };
+    const paths = { beranda: '/', koleksi: '/koleksi', tentang: '/tentang-kami', kontak: '/kontak', keranjang: '/keranjang', checkout: '/checkout', admin: '/admin', lacak: '/lacak-pesanan' };
     const destination = nextPage === 'produk' ? '/produk/' + id : (paths[nextPage] || '/');
     window.history.pushState({}, '', destination);
     setPage(nextPage === 'produk' ? 'produk-' + id : nextPage);
@@ -48,6 +52,24 @@ export default function App() {
 
   useEffect(() => { localStorage.setItem("znb-cart", JSON.stringify(cart)); }, [cart]);
   useEffect(() => { fetch(API_BASE + '/api/products').then((response) => { if (!response.ok) throw new Error('API error'); return response.json(); }).then((items) => setCatalog(items.map((item) => ({ ...item, image: item.image_url || item.image || '' })))).catch(() => {}); }, []);
+
+
+  const trackOrder = async (event) => {
+    event.preventDefault();
+    setTrackingLoading(true);
+    setTrackingError('');
+    setTrackingResult(null);
+    try {
+      const response = await fetch(API_BASE + '/api/orders/' + encodeURIComponent(trackingForm.orderNumber.trim()) + '/status?phone=' + encodeURIComponent(trackingForm.phone.trim()));
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Pesanan tidak ditemukan.');
+      setTrackingResult(data);
+    } catch (error) {
+      setTrackingError(error.message || 'Tidak dapat menghubungi server.');
+    } finally {
+      setTrackingLoading(false);
+    }
+  };
 
   const visibleProducts = useMemo(() => catalog.filter((product) =>
     (category === 'Semua' || product.category === category) &&
@@ -173,6 +195,30 @@ export default function App() {
           </div>}
         </section>}
 
+
+        {page === 'lacak' && <section className="tracking-page section-wrap">
+          <button className="back-link" onClick={() => navigate('beranda')}><ArrowLeft size={15} /> KEMBALI KE BERANDA</button>
+          <p className="eyebrow">ORDER INFORMATION</p><h1 className="page-title">Lacak Pesanan<span>.</span></h1>
+          <p className="page-lead">Masukkan nomor pesanan dan nomor WhatsApp yang digunakan saat checkout untuk melihat perkembangan pesanan.</p>
+          <form className="tracking-form" onSubmit={trackOrder}>
+            <label>Nomor pesanan<input required value={trackingForm.orderNumber} onChange={(event) => setTrackingForm({ ...trackingForm, orderNumber: event.target.value })} placeholder="ZNB-YYYYMMDD-XXXXXX" /></label>
+            <label>Nomor WhatsApp<input required type="tel" minLength="8" value={trackingForm.phone} onChange={(event) => setTrackingForm({ ...trackingForm, phone: event.target.value })} placeholder="08xxxxxxxxxx" /></label>
+            <button className="dark-cta" type="submit" disabled={trackingLoading}>{trackingLoading ? 'MEMERIKSA...' : 'CEK PESANAN'}</button>
+          </form>
+          {trackingError && <p className="tracking-error" role="alert">{trackingError}</p>}
+          {trackingResult && <div className="tracking-result">
+            <h2>{trackingResult.order_number}</h2>
+            <p>Status pesanan: <strong>{trackingResult.order_status}</strong></p>
+            <p>Status pembayaran: <strong>{trackingResult.payment_status}</strong></p>
+            <p>Metode pembayaran: <strong>{trackingResult.payment_method === 'cod' ? 'COD' : trackingResult.payment_method === 'qris_manual' ? 'QRIS' : 'Transfer bank'}</strong></p>
+            <p>Subtotal: <strong>{money(trackingResult.subtotal)}</strong></p>
+            <p>Ongkos kirim: <strong>{money(trackingResult.shipping_cost)}</strong></p>
+            <p>Total: <strong>{money(trackingResult.total)}</strong></p>
+            <p>Ekspedisi: <strong>{trackingResult.shipping_courier || 'Belum ditentukan'}</strong></p>
+            <p>Nomor resi: <strong>{trackingResult.tracking_number || 'Belum tersedia'}</strong></p>
+          </div>}
+        </section>}
+
         {page === 'tentang' && <section className="about-page"><div className="about-image"><img src="https://mersicosmetics.com/cdn/shop/articles/how-to-dress-modestly-and-fashionably-a-guide-for-muslim-women-689408.jpg?v=1730383226&width=1500" alt="Fashion ZNB Gallery" /></div><div className="about-copy"><button className="back-link" onClick={() => navigate('beranda')}><ArrowLeft size={15} /> KEMBALI KE BERANDA</button><p className="eyebrow">THE STORY OF ZNB</p><h1 className="page-title">Style that feels<br /><em>like you.</em></h1><p>ZNB Gallery hadir untuk menemani cerita dan aktivitas sehari-hari melalui pilihan fashion yang personal, nyaman, dan mudah dipadukan.</p><p>Kami percaya setiap orang memiliki karakter dan cerita tersendiri. Karena itu, setiap pilihan gaya adalah kesempatan untuk mengekspresikan diri.</p><button className="dark-cta" onClick={() => navigate('koleksi')}>JELAJAHI KOLEKSI <ArrowRight size={16} /></button></div></section>}
 
         {page === 'kontak' && <section className="contact-page"><button className="back-link" onClick={() => navigate('beranda')}><ArrowLeft size={15} /> KEMBALI KE BERANDA</button><p className="eyebrow">WE WOULD LOVE TO HEAR FROM YOU</p><h1 className="page-title">Let's stay<br /><em>connected.</em></h1><p className="page-lead">Punya pertanyaan tentang produk, pemesanan, atau kolaborasi? Hubungi tim ZNB Gallery melalui kanal berikut.</p><div className="contact-card"><Instagram size={25} /><div><b>Instagram</b><span>Ikuti kabar dan koleksi terbaru ZNB Gallery</span><a href="https://instagram.com/" target="_blank" rel="noreferrer">Kunjungi Instagram <ArrowRight size={14} /></a></div></div><div className="contact-card"><ShoppingBag size={25} /><div><b>Layanan pelanggan</b><span>Informasi pemesanan dan ketersediaan produk</span><p>Kontak WhatsApp akan ditambahkan setelah nomor resmi toko dikonfirmasi.</p></div></div></section>}
@@ -180,7 +226,7 @@ export default function App() {
         {page === 'keranjang' && <section className="cart-page section-wrap"><button className="back-link" onClick={() => navigate('koleksi')}><ArrowLeft size={15} /> LANJUT BELANJA</button><p className="eyebrow">YOUR SELECTED PIECES</p><h1 className="page-title">Shopping Bag<span>.</span></h1>{cart.length === 0 ? <div className="empty-cart"><ShoppingBag size={38} /><h2>Keranjangmu masih kosong</h2><p>Temukan produk favoritmu dan tambahkan ke keranjang.</p><button className="dark-cta" onClick={() => navigate('koleksi')}>MULAI BELANJA <ArrowRight size={16} /></button></div> : <div className="cart-layout"><div className="cart-items">{cart.map((item) => <article className="cart-item" key={item.id + '-' + (item.size || '') + '-' + (item.color || '')}><img src={item.image} alt={item.name} /><div className="cart-item-info"><small>{item.category}{item.size ? ' · Ukuran ' + item.size : ''}{item.color ? ' · ' + item.color : ''}</small><b>{item.name}</b><strong>{money(item.price * item.quantity)}</strong><div className="quantity-control"><button aria-label="Kurangi jumlah" onClick={() => changeQuantity(item, -1)}><Minus size={13} /></button><span>{item.quantity}</span><button aria-label="Tambah jumlah" onClick={() => changeQuantity(item, 1)}><Plus size={13} /></button></div><button onClick={() => removeFromCart(item)}><Trash2 size={14} /> Hapus</button></div></article>)}</div><aside className="cart-total"><h2>Ringkasan Pesanan</h2><p><span>{cartCount} produk</span><b>{money(cartTotal)}</b></p><p className="total-line"><span>Total sementara</span><strong>{money(cartTotal)}</strong></p><button onClick={() => navigate('checkout')}>LANJUT CHECKOUT <ArrowRight size={15} /></button><small>Biaya pengiriman dihitung pada tahap checkout.</small></aside></div>}</section>}
       </main>
 
-      <footer className="footer"><button className="wordmark footer-mark" onClick={() => navigate('beranda')}><span>ZNB</span><small>GALLERY</small></button><p>Wear your own story.</p><small>© {new Date().getFullYear()} ZNB Gallery. All rights reserved.</small><button className="admin-footer-link" onClick={() => navigate('admin')}>Admin toko</button></footer>
+      <footer className="footer"><button className="wordmark footer-mark" onClick={() => navigate('beranda')}><span>ZNB</span><small>GALLERY</small></button><p>Wear your own story.</p><small>© {new Date().getFullYear()} ZNB Gallery. All rights reserved.</small><button className="admin-footer-link" onClick={() => navigate('lacak')}>Lacak pesanan</button><button className="admin-footer-link" onClick={() => navigate('admin')}>Admin toko</button></footer>
       {notice && <div className="toast" role="status">{notice}</div>}
     </div>
   );
