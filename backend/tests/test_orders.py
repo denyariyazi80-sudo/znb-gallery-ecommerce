@@ -152,3 +152,45 @@ def test_paid_order_requires_refund_before_cancellation(client):
         headers=headers,
     )
     assert cancelled.status_code == 409
+
+
+
+def test_order_cannot_ship_without_tracking_or_complete_unpaid(client):
+    product, token = create_product(client)
+    order = client.post("/api/orders", json=checkout_payload(product["id"])).json()
+    headers = {"Authorization": f"Bearer {token}"}
+    ship = client.patch(
+        f"/api/admin/orders/{order['order_number']}/status?order_status=shipped",
+        headers=headers,
+    )
+    assert ship.status_code == 409
+    complete = client.patch(
+        f"/api/admin/orders/{order['order_number']}/status?order_status=completed",
+        headers=headers,
+    )
+    assert complete.status_code == 409
+
+
+def test_shipping_fee_updates_total_and_cannot_change_after_paid(client):
+    product, token = create_product(client, price=100000)
+    order = client.post("/api/orders", json=checkout_payload(product["id"], payment_method="manual_transfer")).json()
+    headers = {"Authorization": f"Bearer {token}"}
+    shipping_url = f"/api/admin/orders/{order['order_number']}/shipping"
+    shipping = client.patch(
+        shipping_url,
+        headers=headers,
+        json={"shipping_courier": "JNE", "tracking_number": "JNE987654", "shipping_cost": 15000},
+    )
+    assert shipping.status_code == 200
+    assert shipping.json()["total"] == 215000
+    paid = client.patch(
+        f"/api/admin/orders/{order['order_number']}/payment-status?payment_status=paid",
+        headers=headers,
+    )
+    assert paid.status_code == 200
+    blocked = client.patch(
+        shipping_url,
+        headers=headers,
+        json={"shipping_courier": "JNE", "tracking_number": "JNE987654", "shipping_cost": 20000},
+    )
+    assert blocked.status_code == 409
