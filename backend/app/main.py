@@ -309,7 +309,7 @@ def create_order(payload: OrderCreateInput, db: Session = Depends(get_db)):
             ))
 
         order = Order(
-            order_number="ZNB-" + datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + secrets.token_hex(3).upper(),
+            order_number="ZNB-" + datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + secrets.token_hex(6).upper(),
             customer_name=payload.customer_name,
             customer_phone=payload.customer_phone,
             customer_email=payload.customer_email,
@@ -373,6 +373,8 @@ def update_order_status(
         raise HTTPException(status_code=409, detail=f"Perubahan status dari {order.order_status} ke {order_status} tidak diizinkan.")
     if order_status == "shipped" and (not order.shipping_courier or not order.tracking_number):
         raise HTTPException(status_code=409, detail="Isi nama ekspedisi dan nomor resi sebelum mengubah status menjadi shipped.")
+    if order_status == "shipped" and order.payment_method != "cod" and order.payment_status != "paid":
+        raise HTTPException(status_code=409, detail="Pesanan non-COD harus lunas sebelum dikirim.")
     if order_status == "completed" and order.payment_status != "paid":
         raise HTTPException(status_code=409, detail="Pesanan hanya dapat diselesaikan setelah pembayaran dikonfirmasi.")
 
@@ -403,8 +405,16 @@ def update_payment_status(
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
     if order.order_status == "cancelled" and payment_status == "paid":
         raise HTTPException(status_code=409, detail="Pesanan yang dibatalkan tidak dapat ditandai lunas.")
-    if payment_status == "refunded" and order.payment_status != "paid":
-        raise HTTPException(status_code=409, detail="Refund hanya dapat dicatat untuk pesanan yang sudah dibayar.")
+    allowed_payment_transitions = {
+        "pending": {"paid", "failed"},
+        "failed": {"pending"},
+        "paid": {"refunded"},
+        "refunded": set(),
+    }
+    if payment_status != order.payment_status and payment_status not in allowed_payment_transitions.get(order.payment_status, set()):
+        raise HTTPException(status_code=409, detail=f"Perubahan pembayaran dari {order.payment_status} ke {payment_status} tidak diizinkan.")
+    if payment_status == "paid" and order.order_status == "cancelled":
+        raise HTTPException(status_code=409, detail="Pesanan yang dibatalkan tidak dapat ditandai lunas.")
     order.payment_status = payment_status
     db.commit()
     db.refresh(order)
@@ -423,6 +433,8 @@ def update_order_shipping(
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
     if order.order_status == "cancelled":
         raise HTTPException(status_code=409, detail="Pesanan yang dibatalkan tidak dapat dikirim.")
+    if order.order_status in {"shipped", "completed"}:
+        raise HTTPException(status_code=409, detail="Data pengiriman tidak dapat diubah setelah pesanan dikirim.")
     if order.payment_status == "paid" and payload.shipping_cost != order.shipping_cost:
         raise HTTPException(status_code=409, detail="Ongkos kirim tidak dapat diubah setelah pembayaran dikonfirmasi.")
     order.shipping_courier = payload.shipping_courier.strip()
