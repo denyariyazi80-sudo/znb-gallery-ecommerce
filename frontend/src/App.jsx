@@ -59,7 +59,7 @@ export default function App() {
       <div className="product-grid">
         {(compact ? products.slice(0, 4) : visibleProducts).map((product) => (
           <article className="product-card" key={product.id}>
-            <div className="product-image-wrap" onClick={() => navigate('produk', product.id)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter') navigate('produk', product.id); }}><img src={product.image} alt={product.name} /><span className="product-tag">{product.tag}</span><button className="favorite" aria-label="Simpan produk"><Heart size={17} /></button><button className="quick-add" onClick={() => addToCart(product)}>+ TAMBAH KE KERANJANG</button></div>
+            <div className="product-image-wrap" onClick={() => navigate('produk', product.id)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter') navigate('produk', product.id); }}><img src={product.image} alt={product.name} /><span className="product-tag">{product.tag}</span><button className="favorite" aria-label="Simpan produk" onClick={(event) => event.stopPropagation()}><Heart size={17} /></button><button className="quick-add" onClick={(event) => { event.stopPropagation(); addToCart(product); }}>+ TAMBAH KE KERANJANG</button></div>
             <div className="product-info"><div><p className="product-category">{product.category}</p><button className="product-name-link" onClick={() => navigate('produk', product.id)}>{product.name}</button></div><strong>{money(product.price)}</strong></div>
           </article>
         ))}
