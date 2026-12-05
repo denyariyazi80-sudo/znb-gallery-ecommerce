@@ -37,7 +37,7 @@ export default function AdminDashboard() {
     setOrdersLoading(true);
     try {
       const response = await fetch(API_BASE + '/api/admin/orders', {
-        headers: { Authorization: 'Bearer ' + token },
+        headers: { Authorization: 'Bearer ' + authToken },
       });
       if (!response.ok) throw new Error('Gagal memuat pesanan (HTTP ' + response.status + ').');
       setOrders(await response.json());
