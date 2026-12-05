@@ -9,6 +9,8 @@ Website e-commerce fashion ZNB Gallery dengan frontend React/Vite dan backend Fa
 - `backend/tests/`: pengujian otomatis backend.
 - `docs/ADMIN_AUTHENTICATION.md`: konfigurasi akun admin.
 - `docs/ORDER_MANAGEMENT.md`: alur transaksi dan endpoint pesanan.
+- `docs/DATABASE_OPERATIONS.md`: migrasi, database persisten, dan backup.
+- `backend/migrations/`: versi skema database Alembic.
 
 ## Menjalankan backend secara lokal
 
@@ -25,7 +27,7 @@ python scripts/generate_admin_hash.py
 uvicorn app.main:app --reload
 ```
 
-Atur `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, dan `JWT_SECRET_KEY` di environment lokal. Jangan commit file `.env`, password, hash password, token, atau secret ke GitHub.
+Atur `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, dan `JWT_SECRET_KEY` di environment lokal. Jangan commit file `.env`, password, hash password, token, atau secret ke GitHub. `AUTO_CREATE_TABLES=true` hanya untuk kemudahan pengembangan lokal.
 
 ## Menjalankan frontend secara lokal
 
@@ -50,7 +52,7 @@ cd frontend
 npm run build
 ```
 
-GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan pengujian backend dan build frontend.
+GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi database kosong, pengujian backend, dan build frontend. Untuk membuat database baru yang dikelola Alembic, jalankan `AUTO_CREATE_TABLES=false alembic upgrade head` dari folder `backend`.
 
 ## Fitur yang sudah ada pada branch pengembangan
 
@@ -68,9 +70,9 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan pengujian back
 - Payment gateway belum diintegrasikan. Transfer dan QRIS masih perlu diverifikasi manual oleh toko; status paid hanya boleh dicatat setelah dana benar-benar diterima.
 - Belum ada API kurir untuk cek ongkir, booking pickup, cetak label, atau tracking otomatis. Nama kurir, resi, dan ongkir saat ini dimasukkan admin.
 - COD belum terhubung ke layanan COD ekspedisi.
-- Belum ada migrasi database Alembic, idempotency key, pembatasan percobaan login, audit log, atau pengujian beban/konkurensi.
+- Migrasi awal Alembic dan panduan backup sudah tersedia. Migrasi database produksi tetap harus diuji dan dijalankan secara terkontrol; backup dan uji pemulihan wajib dilakukan.
 - Token admin saat ini disimpan di localStorage; untuk produksi, pertimbangkan sesi cookie HttpOnly/Secure/SameSite dan mitigasi XSS.
-- SQLite merupakan konfigurasi pengembangan. Pilih database persisten terkelola untuk produksi dan buat backup sebelum migrasi.
+- SQLite hanya untuk pengembangan. Backend sudah menyiapkan driver PostgreSQL; produksi tetap memerlukan database persisten terkelola, backup otomatis, dan uji pemulihan.
 - Nomor WhatsApp resmi, rekening, akun QRIS, kredensial payment gateway, serta akun ekspedisi milik ZNB Gallery harus dikonfigurasi oleh pemilik toko; jangan menaruh secret di source code.
 
 **Status:** masih dalam pengembangan pada branch `feature/znb-foundation-hardening`. Jangan deploy atau gunakan untuk menerima pembayaran pelanggan sebelum seluruh integrasi, konfigurasi, pengujian, dan pemeriksaan keamanan produksi selesai.
