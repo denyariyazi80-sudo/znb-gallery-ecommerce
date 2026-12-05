@@ -194,3 +194,17 @@ def test_shipping_fee_updates_total_and_cannot_change_after_paid(client):
         json={"shipping_courier": "JNE", "tracking_number": "JNE987654", "shipping_cost": 20000},
     )
     assert blocked.status_code == 409
+
+
+
+def test_customer_can_track_order_with_matching_phone_only(client):
+    product, _ = create_product(client)
+    order = client.post("/api/orders", json=checkout_payload(product["id"])).json()
+    url = f"/api/orders/{order['order_number']}/status"
+    wrong_phone = client.get(url, params={"phone": "081111111111"})
+    assert wrong_phone.status_code == 404
+    correct_phone = client.get(url, params={"phone": "081234567890"})
+    assert correct_phone.status_code == 200
+    assert correct_phone.json()["order_number"] == order["order_number"]
+    assert "customer_name" not in correct_phone.json()
+    assert "shipping_address" not in correct_phone.json()
