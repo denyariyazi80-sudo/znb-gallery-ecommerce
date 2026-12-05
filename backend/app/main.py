@@ -329,6 +329,8 @@ def update_order_status(
         raise HTTPException(status_code=409, detail="Pesanan yang sudah dibatalkan tidak dapat diaktifkan kembali.")
 
     if order_status == "cancelled" and order.order_status != "cancelled":
+        if order.payment_status == "paid":
+            raise HTTPException(status_code=409, detail="Pesanan sudah dibayar. Catat refund terlebih dahulu sebelum membatalkan.")
         for item in order.items:
             if item.product_id is not None:
                 product = db.get(Product, item.product_id)
@@ -351,8 +353,6 @@ def update_payment_status(
     order = db.scalar(select(Order).where(Order.order_number == order_number))
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
-    if order.payment_method == "cod" and payment_status in {"paid", "refunded"}:
-        raise HTTPException(status_code=409, detail="Pembayaran COD dicatat setelah kurir/toko menerima pembayaran.")
     if payment_status == "refunded" and order.payment_status != "paid":
         raise HTTPException(status_code=409, detail="Refund hanya dapat dicatat untuk pesanan yang sudah dibayar.")
     order.payment_status = payment_status
