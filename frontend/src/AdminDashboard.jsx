@@ -11,6 +11,7 @@ export default function AdminDashboard() {
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [form, setForm] = useState(initialForm);
+  const [editingId, setEditingId] = useState(null);
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -158,8 +159,8 @@ export default function AdminDashboard() {
     setSaving(true);
     setMessage('');
     try {
-      const response = await fetch(API_BASE + '/api/products', {
-        method: 'POST',
+      const response = await fetch(API_BASE + (editingId ? '/api/products/' + editingId : '/api/products'), {
+        method: editingId ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
         body: JSON.stringify(toPayload(form)),
       });
@@ -170,12 +171,36 @@ export default function AdminDashboard() {
       const created = await response.json();
       setProducts((current) => [toProduct(created), ...current]);
       setForm(initialForm);
-      setMessage('Produk berhasil disimpan ke database server.');
+      setEditingId(null);
+      setMessage(editingId ? 'Produk berhasil diperbarui.' : 'Produk berhasil disimpan ke database server.');
     } catch (error) {
       setMessage('Gagal menyimpan produk: ' + error.message);
     } finally {
       setSaving(false);
     }
+  };
+
+  const editProduct = (item) => {
+    setEditingId(item.id);
+    setForm({
+      name: item.name || '',
+      category: item.category || 'Abaya',
+      price: String(item.price ?? ''),
+      stock: String(item.stock ?? ''),
+      image_url: item.image_url || item.image || '',
+      description: item.description || '',
+      sizes: item.sizes || '',
+      colors: item.colors || '',
+      tag: item.tag || 'PRODUK BARU',
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setMessage('Mode edit produk ' + item.name + '.');
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setForm(initialForm);
+    setMessage('Perubahan produk dibatalkan.');
   };
 
   const remove = async (id) => {
@@ -215,14 +240,14 @@ export default function AdminDashboard() {
     </div>
     <div className="admin-columns">
       <form className="admin-form" onSubmit={save}>
-        <h2>Input data produk</h2>
+        <h2>{editingId ? 'Edit data produk' : 'Input data produk'}</h2>
         <label>Nama produk<input required minLength="2" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Contoh: Abaya Premium" /></label>
         <label>Kategori<select value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}>{['Abaya','Kaftan','Gamis','Setelan Muslimah','Hijab','Mukena'].map(x => <option key={x}>{x}</option>)}</select></label>
         <div className="admin-form-row"><label>Harga (Rp)<input required type="number" min="0" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} /></label><label>Stok<input type="number" min="0" value={form.stock} onChange={e => setForm({ ...form, stock: e.target.value })} /></label></div>
         <label>URL foto produk<input value={form.image_url} onChange={e => setForm({ ...form, image_url: e.target.value })} placeholder="URL foto produk" /></label>
         <div className="admin-form-row"><label>Ukuran<input value={form.sizes} onChange={e => setForm({ ...form, sizes: e.target.value })} placeholder="S, M, L, XL" /></label><label>Warna<input value={form.colors} onChange={e => setForm({ ...form, colors: e.target.value })} placeholder="Hitam, Mocca..." /></label></div>
         <label>Deskripsi produk<textarea rows="4" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Bahan, detail, ukuran, keunggulan produk" /></label>
-        <button className="dark-cta" type="submit" disabled={saving}>{saving ? 'MENYIMPAN...' : 'SIMPAN KE DATABASE'} <Plus size={15} /></button>
+        <button className="dark-cta" type="submit" disabled={saving}>{saving ? 'MENYIMPAN...' : editingId ? 'SIMPAN PERUBAHAN' : 'SIMPAN KE DATABASE'} <Plus size={15} /></button>
         {message && <p className="admin-message">{message}</p>}
       </form>
       <div className="agent-panel">
@@ -237,7 +262,7 @@ export default function AdminDashboard() {
       </div>
     </div>
     <div className="admin-list-heading"><h2 className="admin-list-title">Katalog dari database server</h2><button onClick={loadProducts}><RefreshCw size={14}/> Refresh</button></div>
-    {loading ? <p className="page-lead">Memuat produk...</p> : products.length === 0 ? <p className="page-lead">Belum ada produk di database.</p> : <div className="admin-product-list">{products.map(item => <div key={item.id}><img src={item.image || 'https://amirahboutique.com/cdn/shop/files/210BF45C-7E9D-4068-83FE-3497B5A36359.jpg?v=1739832734'} alt={item.name} /><span><b>{item.name}</b><small>{item.category} · Rp {Number(item.price).toLocaleString('id-ID')} · Stok {item.stock}</small></span><button onClick={() => remove(item.id)}><Trash2 size={14} /> Hapus</button></div>)}</div>}
+    {loading ? <p className="page-lead">Memuat produk...</p> : products.length === 0 ? <p className="page-lead">Belum ada produk di database.</p> : <div className="admin-product-list">{products.map(item => <div key={item.id}><img src={item.image || 'https://amirahboutique.com/cdn/shop/files/210BF45C-7E9D-4068-83FE-3497B5A36359.jpg?v=1739832734'} alt={item.name} /><span><b>{item.name}</b><small>{item.category} · Rp {Number(item.price).toLocaleString('id-ID')} · Stok {item.stock}</small></span><button onClick={() => editProduct(item)}>Edit</button><button onClick={() => remove(item.id)}><Trash2 size={14} /> Hapus</button></div>)}</div>}
     <div className="admin-list-heading"><h2 className="admin-list-title">Pesanan pelanggan</h2><button onClick={loadOrders}><RefreshCw size={14}/> Refresh pesanan</button></div>
     {ordersLoading ? <p className="page-lead">Memuat pesanan...</p> : orders.length === 0 ? <p className="page-lead">Belum ada pesanan masuk.</p> : <div className="admin-product-list">{orders.map((order) => <article key={order.order_number} className="admin-order-card">
       <div><b>{order.order_number}</b><small>{new Date(order.created_at).toLocaleString('id-ID')} · {order.customer_name} · {order.customer_phone}</small><small>{order.shipping_address}</small><small>{order.items.map((item) => item.product_name + ' × ' + item.quantity).join(', ')}</small><strong>Rp {Number(order.total).toLocaleString('id-ID')} · {order.payment_method === 'cod' ? 'COD' : 'Transfer/QRIS manual'}</strong><small>Status pembayaran: {order.payment_status}</small></div>
