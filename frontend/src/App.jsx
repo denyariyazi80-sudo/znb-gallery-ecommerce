@@ -25,6 +25,9 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [customer, setCustomer] = useState({ name: '', phone: '', email: '', address: '', notes: '' });
+  const [paymentMethod, setPaymentMethod] = useState('cod');
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [completedOrder, setCompletedOrder] = useState(null);
 
   useEffect(() => {
     const onPopState = () => { setPage(routeFromPath()); setMenuOpen(false); window.scrollTo(0, 0); };
@@ -103,7 +106,60 @@ export default function App() {
 
         {page.startsWith('produk-') && (() => { const product = catalog.find((item) => item.id === Number(page.split('-')[1])); return product ? <section className="product-detail section-wrap"><button className="back-link" onClick={() => navigate('koleksi')}><ArrowLeft size={15} /> KEMBALI KE KOLEKSI</button><div className="product-detail-layout"><img src={product.image} alt={product.name} /><div className="product-detail-copy"><p className="eyebrow">{product.tag}</p><p className="product-category">{product.category}</p><h1 className="page-title">{product.name}</h1><strong className="detail-price">{money(product.price)}</strong><p className="page-lead">Pilihan fashion ZNB Gallery untuk melengkapi gaya sehari-hari. Informasi ukuran, warna, dan ketersediaan akan dikonfirmasi sesuai katalog resmi toko.</p><button className="dark-cta" onClick={() => { addToCart(product); navigate('keranjang'); }}>TAMBAH KE KERANJANG <ShoppingBag size={16} /></button><p className="detail-note">Foto dan informasi produk pada tahap ini masih berupa contoh demo.</p></div></div></section> : <section className="section-wrap"><h1>Produk tidak ditemukan</h1><button className="dark-cta" onClick={() => navigate('koleksi')}>LIHAT KOLEKSI</button></section>; })()}
 
-        {page === 'checkout' && <section className="checkout-page section-wrap"><button className="back-link" onClick={() => navigate('keranjang')}><ArrowLeft size={15} /> KEMBALI KE KERANJANG</button><p className="eyebrow">ALMOST YOURS</p><h1 className="page-title">Checkout<span>.</span></h1>{cart.length === 0 ? <div className="empty-cart"><h2>Keranjang masih kosong</h2><button className="dark-cta" onClick={() => navigate('koleksi')}>MULAI BELANJA</button></div> : <div className="checkout-layout"><form className="checkout-form" onSubmit={(event) => { event.preventDefault(); setNotice('Data checkout demo berhasil diperiksa. Pesanan belum dikirim dan pembayaran belum diproses.'); }}><h2>Informasi penerima</h2><label>Nama lengkap<input required value={customer.name} onChange={(event) => setCustomer({ ...customer, name: event.target.value })} placeholder="Nama penerima" /></label><label>Nomor WhatsApp<input required type="tel" value={customer.phone} onChange={(event) => setCustomer({ ...customer, phone: event.target.value })} placeholder="08xxxxxxxxxx" /></label><label>Email (opsional)<input type="email" value={customer.email} onChange={(event) => setCustomer({ ...customer, email: event.target.value })} placeholder="nama@email.com" /></label><label>Alamat lengkap<textarea required rows="4" value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} placeholder="Jalan, nomor rumah, kecamatan, kota, kode pos" /></label><label>Catatan pesanan (opsional)<textarea rows="2" value={customer.notes} onChange={(event) => setCustomer({ ...customer, notes: event.target.value })} placeholder="Catatan tambahan" /></label><button className="dark-cta" type="submit">PERIKSA DATA PESANAN <ArrowRight size={15} /></button><p className="detail-note">Tahap demo: belum membuat pesanan ke server atau memproses pembayaran.</p></form><aside className="cart-total"><h2>Ringkasan Pesanan</h2>{cart.map((item) => <p key={item.id}><span>{item.name} × {item.quantity}</span><b>{money(item.price * item.quantity)}</b></p>)}<p className="total-line"><span>Total sementara</span><strong>{money(cartTotal)}</strong></p><small>Ongkos kirim dan metode pembayaran akan tersedia setelah integrasi layanan selesai.</small></aside></div>}</section>}
+        {page === 'checkout' && <section className="checkout-page section-wrap">
+          <button className="back-link" onClick={() => navigate('keranjang')}><ArrowLeft size={15} /> KEMBALI KE KERANJANG</button>
+          <p className="eyebrow">ALMOST YOURS</p><h1 className="page-title">Checkout<span>.</span></h1>
+          {completedOrder ? <div className="empty-cart">
+            <h2>Pesanan berhasil dibuat</h2>
+            <p>Nomor pesanan: <strong>{completedOrder.order_number}</strong></p>
+            <p>Total: <strong>{money(completedOrder.total)}</strong></p>
+            <p>Metode pembayaran: <strong>{completedOrder.payment_method === 'cod' ? 'Bayar di tempat (COD)' : 'Menunggu konfirmasi'}</strong></p>
+            <p>Status: Menunggu konfirmasi toko. Tim ZNB Gallery akan menghubungi melalui WhatsApp.</p>
+            <button className="dark-cta" onClick={() => { setCompletedOrder(null); setCustomer({ name: '', phone: '', email: '', address: '', notes: '' }); navigate('koleksi'); }}>LANJUT BELANJA <ArrowRight size={16} /></button>
+          </div> : cart.length === 0 ? <div className="empty-cart"><h2>Keranjang masih kosong</h2><button className="dark-cta" onClick={() => navigate('koleksi')}>MULAI BELANJA</button></div> : <div className="checkout-layout">
+            <form className="checkout-form" onSubmit={async (event) => {
+              event.preventDefault();
+              if (submittingOrder) return;
+              setSubmittingOrder(true);
+              setNotice('');
+              try {
+                const response = await fetch(API_BASE + '/api/orders', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    customer_name: customer.name.trim(),
+                    customer_phone: customer.phone.trim(),
+                    customer_email: customer.email.trim() || null,
+                    shipping_address: customer.address.trim(),
+                    customer_notes: customer.notes.trim() || null,
+                    payment_method: paymentMethod,
+                    items: cart.map((item) => ({ product_id: Number(item.id), quantity: Number(item.quantity) }))
+                  })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.detail || 'Pesanan belum dapat diproses. Silakan coba kembali.');
+                setCompletedOrder(data);
+                setCart([]);
+                window.scrollTo(0, 0);
+              } catch (error) {
+                setNotice(error.message || 'Koneksi ke server gagal. Periksa koneksi dan coba lagi.');
+              } finally {
+                setSubmittingOrder(false);
+              }
+            }}>
+              <h2>Informasi penerima</h2>
+              <label>Nama lengkap<input required minLength="2" maxLength="160" value={customer.name} onChange={(event) => setCustomer({ ...customer, name: event.target.value })} placeholder="Nama penerima" /></label>
+              <label>Nomor WhatsApp<input required type="tel" minLength="8" maxLength="30" value={customer.phone} onChange={(event) => setCustomer({ ...customer, phone: event.target.value })} placeholder="08xxxxxxxxxx" /></label>
+              <label>Email (opsional)<input type="email" value={customer.email} onChange={(event) => setCustomer({ ...customer, email: event.target.value })} placeholder="nama@email.com" /></label>
+              <label>Alamat lengkap<textarea required minLength="10" rows="4" value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} placeholder="Jalan, nomor rumah, kecamatan, kota, provinsi, kode pos" /></label>
+              <label>Catatan pesanan (opsional)<textarea rows="2" value={customer.notes} onChange={(event) => setCustomer({ ...customer, notes: event.target.value })} placeholder="Catatan tambahan" /></label>
+              <label>Metode pembayaran<select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option value="cod">Bayar di tempat (COD)</option><option value="pending">Transfer / QRIS (konfirmasi manual sementara)</option></select></label>
+              <button className="dark-cta" type="submit" disabled={submittingOrder}>{submittingOrder ? 'MEMPROSES PESANAN...' : 'BUAT PESANAN'} <ArrowRight size={15} /></button>
+              <p className="detail-note">Pesanan akan tersimpan di sistem. Pembayaran digital belum terhubung otomatis; jangan transfer sebelum menerima konfirmasi resmi dari ZNB Gallery.</p>
+            </form>
+            <aside className="cart-total"><h2>Ringkasan Pesanan</h2>{cart.map((item) => <p key={item.id}><span>{item.name} × {item.quantity}</span><b>{money(item.price * item.quantity)}</b></p>)}<p className="total-line"><span>Total sementara</span><strong>{money(cartTotal)}</strong></p><small>Ongkos kirim belum dihitung. Tim toko akan mengonfirmasi biaya pengiriman sebelum pesanan diproses.</small></aside>
+          </div>}
+        </section>}
 
         {page === 'tentang' && <section className="about-page"><div className="about-image"><img src="https://mersicosmetics.com/cdn/shop/articles/how-to-dress-modestly-and-fashionably-a-guide-for-muslim-women-689408.jpg?v=1730383226&width=1500" alt="Fashion ZNB Gallery" /></div><div className="about-copy"><button className="back-link" onClick={() => navigate('beranda')}><ArrowLeft size={15} /> KEMBALI KE BERANDA</button><p className="eyebrow">THE STORY OF ZNB</p><h1 className="page-title">Style that feels<br /><em>like you.</em></h1><p>ZNB Gallery hadir untuk menemani cerita dan aktivitas sehari-hari melalui pilihan fashion yang personal, nyaman, dan mudah dipadukan.</p><p>Kami percaya setiap orang memiliki karakter dan cerita tersendiri. Karena itu, setiap pilihan gaya adalah kesempatan untuk mengekspresikan diri.</p><button className="dark-cta" onClick={() => navigate('koleksi')}>JELAJAHI KOLEKSI <ArrowRight size={16} /></button></div></section>}
 
