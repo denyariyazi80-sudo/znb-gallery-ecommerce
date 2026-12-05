@@ -8,6 +8,8 @@ const toPayload = (form) => ({ ...form, price: Number(form.price), stock: Number
 
 export default function AdminDashboard() {
   const [products, setProducts] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
   const [form, setForm] = useState(initialForm);
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
@@ -31,6 +33,36 @@ export default function AdminDashboard() {
     }
   };
 
+  const loadOrders = async () => {
+    setOrdersLoading(true);
+    try {
+      const response = await fetch(API_BASE + '/api/admin/orders', {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      if (!response.ok) throw new Error('Gagal memuat pesanan (HTTP ' + response.status + ').');
+      setOrders(await response.json());
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setOrdersLoading(false);
+    }
+  };
+
+  const changeOrderStatus = async (orderNumber, nextStatus) => {
+    try {
+      const response = await fetch(API_BASE + '/api/admin/orders/' + encodeURIComponent(orderNumber) + '/status?order_status=' + encodeURIComponent(nextStatus), {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Status pesanan gagal diperbarui.');
+      setOrders((current) => current.map((order) => order.order_number === orderNumber ? data : order));
+      setMessage('Status pesanan ' + orderNumber + ' diperbarui.');
+    } catch (error) {
+      setMessage(error.message);
+    }
+  };
+
   useEffect(() => {
     const verifySession = async () => {
       if (!token) { setAuthChecking(false); return; }
@@ -40,6 +72,7 @@ export default function AdminDashboard() {
         });
         if (!response.ok) throw new Error('Sesi admin tidak berlaku.');
         await loadProducts();
+        await loadOrders();
       } catch {
         localStorage.removeItem('znb-admin-token');
         setToken('');
@@ -68,6 +101,7 @@ export default function AdminDashboard() {
       setLoginForm({ username: '', password: '' });
       setMessage('Login admin berhasil.');
       await loadProducts();
+      await loadOrders();
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -167,6 +201,11 @@ export default function AdminDashboard() {
     </div>
     <div className="admin-list-heading"><h2 className="admin-list-title">Katalog dari database server</h2><button onClick={loadProducts}><RefreshCw size={14}/> Refresh</button></div>
     {loading ? <p className="page-lead">Memuat produk...</p> : products.length === 0 ? <p className="page-lead">Belum ada produk di database.</p> : <div className="admin-product-list">{products.map(item => <div key={item.id}><img src={item.image || 'https://amirahboutique.com/cdn/shop/files/210BF45C-7E9D-4068-83FE-3497B5A36359.jpg?v=1739832734'} alt={item.name} /><span><b>{item.name}</b><small>{item.category} · Rp {Number(item.price).toLocaleString('id-ID')} · Stok {item.stock}</small></span><button onClick={() => remove(item.id)}><Trash2 size={14} /> Hapus</button></div>)}</div>}
-    <p className="detail-note">Akses pengelolaan dilindungi login admin. Jangan menyimpan kredensial di source code.</p>
+    <div className="admin-list-heading"><h2 className="admin-list-title">Pesanan pelanggan</h2><button onClick={loadOrders}><RefreshCw size={14}/> Refresh pesanan</button></div>
+    {ordersLoading ? <p className="page-lead">Memuat pesanan...</p> : orders.length === 0 ? <p className="page-lead">Belum ada pesanan masuk.</p> : <div className="admin-product-list">{orders.map((order) => <article key={order.order_number} className="admin-order-card">
+      <div><b>{order.order_number}</b><small>{new Date(order.created_at).toLocaleString('id-ID')} · {order.customer_name} · {order.customer_phone}</small><small>{order.shipping_address}</small><small>{order.items.map((item) => item.product_name + ' × ' + item.quantity).join(', ')}</small><strong>Rp {Number(order.total).toLocaleString('id-ID')} · {order.payment_method === 'cod' ? 'COD' : 'Transfer/QRIS manual'}</strong><small>Status pembayaran: {order.payment_status}</small></div>
+      <label>Status pesanan<select value={order.order_status} onChange={(event) => changeOrderStatus(order.order_number, event.target.value)}>{['pending','processing','shipped','completed','cancelled'].map((status) => <option key={status} value={status}>{status}</option>)}</select></label>
+    </article>)}</div>}
+        <p className="detail-note">Akses pengelolaan dilindungi login admin. Jangan menyimpan kredensial di source code.</p>
   </section>;
 }
