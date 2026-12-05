@@ -50,7 +50,6 @@ def upgrade() -> None:
         sa.Column("tracking_number", sa.String(length=100), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("order_number"),
     )
     op.create_index("ix_orders_id", "orders", ["id"], unique=False)
     op.create_index("ix_orders_order_number", "orders", ["order_number"], unique=True)
