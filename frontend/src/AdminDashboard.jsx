@@ -169,8 +169,10 @@ export default function AdminDashboard() {
         const detail = await response.json().catch(() => ({}));
         throw new Error(detail.detail ? JSON.stringify(detail.detail) : 'HTTP ' + response.status);
       }
-      const created = await response.json();
-      setProducts((current) => [toProduct(created), ...current]);
+      const savedProduct = toProduct(await response.json());
+      setProducts((current) => editingId
+        ? current.map((item) => item.id === savedProduct.id ? savedProduct : item)
+        : [savedProduct, ...current]);
       setForm(initialForm);
       setEditingId(null);
       setMessage(editingId ? 'Produk berhasil diperbarui.' : 'Produk berhasil disimpan ke database server.');
