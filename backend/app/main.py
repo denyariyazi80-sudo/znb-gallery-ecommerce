@@ -1,8 +1,12 @@
 import os
+from datetime import datetime, timedelta, timezone
 from typing import Generator
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import OAuth2PasswordBearer
+from jose import JWTError, jwt
+from pwdlib import PasswordHash
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Integer, String, Text, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
@@ -11,6 +15,15 @@ DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./znb_gallery.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+# Admin credentials and signing keys must be configured in the hosting environment.
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "")
+ADMIN_PASSWORD_HASH = os.getenv("ADMIN_PASSWORD_HASH", "")
+JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "")
+JWT_ALGORITHM = "HS256"
+JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "60"))
+password_hash = PasswordHash.recommended()
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 
 class Base(DeclarativeBase):
@@ -49,6 +62,17 @@ class ProductOutput(ProductInput):
     id: int
 
 
+class AdminLoginInput(BaseModel):
+    username: str = Field(min_length=1, max_length=120)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class AdminTokenOutput(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
     try:
@@ -57,32 +81,88 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def require_auth_configuration() -> None:
+    if not ADMIN_USERNAME or not ADMIN_PASSWORD_HASH or not JWT_SECRET_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Admin authentication belum dikonfigurasi di environment server.",
+        )
+
+
+def create_access_token(subject: str) -> str:
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=JWT_EXPIRE_MINUTES)
+    return jwt.encode(
+        {"sub": subject, "exp": expires_at},
+        JWT_SECRET_KEY,
+        algorithm=JWT_ALGORITHM,
+    )
+
+
+def get_current_admin(token: str = Depends(oauth2_scheme)) -> str:
+    require_auth_configuration()
+    credentials_error = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Sesi admin tidak valid atau sudah kedaluwarsa.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
+        username = payload.get("sub")
+        if username != ADMIN_USERNAME:
+            raise credentials_error
+        return username
+    except JWTError:
+        raise credentials_error
+
+
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title="ZNB Gallery API",
     description="Backend API for ZNB Gallery modest fashion e-commerce",
-    version="0.2.0",
+    version="0.3.0",
 )
 
-allowed_origins = os.getenv("CORS_ORIGINS", "*")
+allowed_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in allowed_origins.split(",") if origin.strip()],
-    allow_credentials=allowed_origins.strip() != "*",
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
 @app.get("/")
 def root():
-    return {"app": "ZNB Gallery API", "status": "running", "version": "0.2.0"}
+    return {"app": "ZNB Gallery API", "status": "running", "version": "0.3.0"}
 
 
 @app.get("/health")
 def health():
     return {"status": "healthy", "database": "configured"}
+
+
+@app.post("/api/auth/login", response_model=AdminTokenOutput)
+def admin_login(payload: AdminLoginInput):
+    require_auth_configuration()
+    if payload.username != ADMIN_USERNAME or not password_hash.verify(
+        payload.password, ADMIN_PASSWORD_HASH
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Username atau password admin salah.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return AdminTokenOutput(
+        access_token=create_access_token(ADMIN_USERNAME),
+        expires_in=JWT_EXPIRE_MINUTES * 60,
+    )
+
+
+@app.get("/api/auth/me")
+def admin_me(current_admin: str = Depends(get_current_admin)):
+    return {"username": current_admin, "role": "admin"}
 
 
 @app.get("/api/products", response_model=list[ProductOutput])
@@ -96,7 +176,11 @@ def list_products(category: str | None = None, search: str | None = None, db: Se
 
 
 @app.post("/api/products", response_model=ProductOutput, status_code=status.HTTP_201_CREATED)
-def create_product(payload: ProductInput, db: Session = Depends(get_db)):
+def create_product(
+    payload: ProductInput,
+    db: Session = Depends(get_db),
+    current_admin: str = Depends(get_current_admin),
+):
     product = Product(**payload.model_dump())
     db.add(product)
     db.commit()
@@ -113,7 +197,12 @@ def get_product(product_id: int, db: Session = Depends(get_db)):
 
 
 @app.put("/api/products/{product_id}", response_model=ProductOutput)
-def update_product(product_id: int, payload: ProductInput, db: Session = Depends(get_db)):
+def update_product(
+    product_id: int,
+    payload: ProductInput,
+    db: Session = Depends(get_db),
+    current_admin: str = Depends(get_current_admin),
+):
     product = db.get(Product, product_id)
     if not product:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
@@ -125,7 +214,11 @@ def update_product(product_id: int, payload: ProductInput, db: Session = Depends
 
 
 @app.delete("/api/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_product(product_id: int, db: Session = Depends(get_db)):
+def delete_product(
+    product_id: int,
+    db: Session = Depends(get_db),
+    current_admin: str = Depends(get_current_admin),
+):
     product = db.get(Product, product_id)
     if not product:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
