@@ -42,3 +42,12 @@ Customer order details are not exposed through a public order-number lookup endp
 - Stock is deducted when the order is created. Cancellation/refund stock-restoration workflow must be implemented before live operation.
 - Add database migrations, concurrency-safe stock reservation, idempotency protection, rate limiting, audit logs, and automated tests before production.
 - SQLite is suitable only for local development or a carefully evaluated low-traffic deployment; select and configure persistent production storage before launch.
+
+
+## Frontend integration
+
+The React checkout form now submits the customer's contact/address details, selected payment method, product IDs, and quantities to `POST /api/orders`. It does not send product prices. COD is available as an order preference; the alternative is recorded as pending manual transfer/QRIS confirmation, not as an automatically paid transaction.
+
+After a successful response, the cart is cleared and the order number is displayed. If the API rejects the request (including insufficient stock), the cart remains available and the customer sees the returned error.
+
+The authenticated Admin Dashboard now loads `GET /api/admin/orders` and can update the order status using the PATCH endpoint. Admin login is required for these operations.
