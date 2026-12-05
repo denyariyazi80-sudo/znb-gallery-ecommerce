@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import secrets
 from typing import Generator
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
@@ -307,14 +307,6 @@ def create_order(payload: OrderCreateInput, db: Session = Depends(get_db)):
         raise
 
 
-@app.get("/api/orders/{order_number}", response_model=OrderOutput)
-def get_order(order_number: str, db: Session = Depends(get_db)):
-    order = db.scalar(select(Order).where(Order.order_number == order_number))
-    if not order:
-        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
-    return order
-
-
 @app.get("/api/admin/orders", response_model=list[OrderOutput])
 def list_admin_orders(
     db: Session = Depends(get_db),
@@ -326,7 +318,7 @@ def list_admin_orders(
 @app.patch("/api/admin/orders/{order_number}/status", response_model=OrderOutput)
 def update_order_status(
     order_number: str,
-    order_status: str = Field(pattern="^(pending|processing|shipped|completed|cancelled)$"),
+    order_status: str = Query(pattern="^(pending|processing|shipped|completed|cancelled)$"),
     db: Session = Depends(get_db),
     current_admin: str = Depends(get_current_admin),
 ):
