@@ -156,6 +156,11 @@ export default function App() {
               if (submittingOrder) return;
               setSubmittingOrder(true);
               setNotice('');
+              let checkoutKey = localStorage.getItem('znb-checkout-key');
+              if (!checkoutKey) {
+                checkoutKey = window.crypto?.randomUUID?.() || ('znb-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+                localStorage.setItem('znb-checkout-key', checkoutKey);
+              }
               try {
                 const response = await fetch(API_BASE + '/api/orders', {
                   method: 'POST',
@@ -167,12 +172,14 @@ export default function App() {
                     shipping_address: customer.address.trim(),
                     customer_notes: customer.notes.trim() || null,
                     payment_method: paymentMethod,
+                    idempotency_key: checkoutKey,
                     items: cart.map((item) => ({ product_id: Number(item.id), quantity: Number(item.quantity), size: item.size || null, color: item.color || null }))
                   })
                 });
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok) throw new Error(data.detail || 'Pesanan belum dapat diproses. Silakan coba kembali.');
                 setCompletedOrder(data);
+                localStorage.removeItem('znb-checkout-key');
                 setCart([]);
                 window.scrollTo(0, 0);
               } catch (error) {
