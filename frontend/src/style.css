@@ -123,3 +123,15 @@
 .admin-product-list small{font-size:10px;color:#77746d}
 .admin-product-list button{display:flex;align-items:center;gap:5px;border:0;background:transparent;color:#98634f;font-size:10px}
 @media(max-width:700px){.admin-columns{grid-template-columns:1fr}.admin-overview{grid-template-columns:1fr}.admin-page{padding-top:38px}.admin-form,.agent-panel{padding:18px}}
+
+/* Product variants and order administration */
+.variant-field{display:flex;flex-direction:column;gap:8px;max-width:320px;margin:12px 0;font-size:11px;color:#68655e}
+.variant-field select,.admin-order-card select{border:1px solid #ddd9d0;background:#fff;padding:12px;font:inherit;font-size:12px;color:var(--ink);min-width:150px}
+.admin-order-card{display:flex;justify-content:space-between;align-items:flex-start;gap:22px;padding:18px 0;border-bottom:1px solid var(--line)}
+.admin-order-card>div{display:flex;flex-direction:column;gap:8px;min-width:0;flex:1}
+.admin-order-card>div>b{font-size:13px}
+.admin-order-card>div>strong{font-size:12px}
+.admin-order-card>label{display:flex;flex-direction:column;gap:8px;font-size:10px;color:#68655e;min-width:170px}
+.admin-order-card>button{border:1px solid var(--line);background:#fff;padding:9px 12px;font-size:10px}
+@media(max-width:620px){.admin-order-card{flex-direction:column}.admin-order-card>label{width:100%}.admin-order-card select{width:100%}}
+.checkout-form select{width:100%;border:1px solid #ddd9d0;background:#fff;padding:13px;font:inherit;font-size:12px;color:var(--ink)}
