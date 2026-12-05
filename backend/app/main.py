@@ -143,8 +143,15 @@ class OrderOutput(BaseModel):
     payment_method: str
     payment_status: str
     order_status: str
+    shipping_courier: str | None
+    tracking_number: str | None
     created_at: datetime
     items: list[OrderItemOutput]
+
+
+class ShippingUpdateInput(BaseModel):
+    shipping_courier: str = Field(min_length=2, max_length=60)
+    tracking_number: str = Field(min_length=4, max_length=100)
 
 
 class AdminLoginInput(BaseModel):
@@ -357,6 +364,27 @@ def update_payment_status(
     if payment_status == "refunded" and order.payment_status != "paid":
         raise HTTPException(status_code=409, detail="Refund hanya dapat dicatat untuk pesanan yang sudah dibayar.")
     order.payment_status = payment_status
+    db.commit()
+    db.refresh(order)
+    return order
+
+
+@app.patch("/api/admin/orders/{order_number}/shipping", response_model=OrderOutput)
+def update_order_shipping(
+    order_number: str,
+    payload: ShippingUpdateInput,
+    db: Session = Depends(get_db),
+    current_admin: str = Depends(get_current_admin),
+):
+    order = db.scalar(select(Order).where(Order.order_number == order_number))
+    if not order:
+        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
+    if order.order_status == "cancelled":
+        raise HTTPException(status_code=409, detail="Pesanan yang dibatalkan tidak dapat dikirim.")
+    order.shipping_courier = payload.shipping_courier.strip()
+    order.tracking_number = payload.tracking_number.strip()
+    if order.order_status == "pending":
+        order.order_status = "processing"
     db.commit()
     db.refresh(order)
     return order
