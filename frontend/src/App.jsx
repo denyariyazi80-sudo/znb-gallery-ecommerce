@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ArrowRight, Search, ShoppingBag, Menu, X, Heart, Instagram, ChevronDown } from 'lucide-react';
 
 const products = [
