@@ -8,6 +8,7 @@ const initialProducts = [
   { id: 3, name: 'Gamis Minimalis', category: 'Gamis', price: 259000, tag: 'BEST SELLER', image: 'https://levoilestores.com/cdn/shop/collections/AVu9pdmQRqD0DrlNkN8XGafC1OuyUZ0If0JOhPEp.jpg?v=1769328371' },
   { id: 4, name: 'Set Muslimah', category: 'Setelan Muslimah', price: 349000, tag: 'KOLEKSI PILIHAN', image: 'https://mersicosmetics.com/cdn/shop/articles/how-to-dress-modestly-and-fashionably-a-guide-for-muslim-women-689408.jpg?v=1730383226&width=1500' },
 ];
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\\/$/, '');
 const money = (value) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value);
 const routeFromPath = () => {
   const path = window.location.pathname.replace(/\/$/, '') || '/';
@@ -17,7 +18,7 @@ const routeFromPath = () => {
 
 export default function App() {
   const [page, setPage] = useState(routeFromPath);
-  const [catalog, setCatalog] = useState(() => { try { return JSON.parse(localStorage.getItem('znb-products') || 'null') || initialProducts; } catch { return initialProducts; } });
+  const [catalog, setCatalog] = useState(initialProducts);
   const [cart, setCart] = useState(() => { try { return JSON.parse(localStorage.getItem('znb-cart') || '[]'); } catch { return []; } });
   const [category, setCategory] = useState('Semua');
   const [query, setQuery] = useState('');
@@ -41,7 +42,7 @@ export default function App() {
   };
 
   useEffect(() => { localStorage.setItem("znb-cart", JSON.stringify(cart)); }, [cart]);
-  useEffect(() => { localStorage.setItem('znb-products', JSON.stringify(catalog)); }, [catalog]);
+  useEffect(() => { fetch(API_BASE + '/api/products').then((response) => { if (!response.ok) throw new Error('API error'); return response.json(); }).then((items) => setCatalog(items.map((item) => ({ ...item, image: item.image_url || item.image || '' })))).catch(() => {}); }, []);
 
   const visibleProducts = useMemo(() => catalog.filter((product) =>
     (category === 'Semua' || product.category === category) &&
