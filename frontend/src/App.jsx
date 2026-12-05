@@ -191,7 +191,7 @@ export default function App() {
               <button className="dark-cta" type="submit" disabled={submittingOrder}>{submittingOrder ? 'MEMPROSES PESANAN...' : 'BUAT PESANAN'} <ArrowRight size={15} /></button>
               <p className="detail-note">Pesanan akan tersimpan di sistem. Pembayaran digital belum terhubung otomatis; jangan transfer sebelum menerima konfirmasi resmi dari ZNB Gallery.</p>
             </form>
-            <aside className="cart-total"><h2>Ringkasan Pesanan</h2>{cart.map((item) => <p key={item.id}><span>{item.name} × {item.quantity}</span><b>{money(item.price * item.quantity)}</b></p>)}<p className="total-line"><span>Total sementara</span><strong>{money(cartTotal)}</strong></p><small>Ongkos kirim belum dihitung. Tim toko akan mengonfirmasi biaya pengiriman sebelum pesanan diproses.</small></aside>
+            <aside className="cart-total"><h2>Ringkasan Pesanan</h2>{cart.map((item) => <p key={item.id}><span>{item.name}{item.size ? ' · ' + item.size : ''}{item.color ? ' · ' + item.color : ''} × {item.quantity}</span><b>{money(item.price * item.quantity)}</b></p>)}<p className="total-line"><span>Total sementara</span><strong>{money(cartTotal)}</strong></p><small>Ongkos kirim belum dihitung. Tim toko akan mengonfirmasi biaya pengiriman sebelum pesanan diproses.</small></aside>
           </div>}
         </section>}
 
