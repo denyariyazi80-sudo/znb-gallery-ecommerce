@@ -9,7 +9,7 @@ from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from pwdlib import PasswordHash
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, create_engine, select
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, create_engine, select, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./znb_gallery.db")
@@ -286,13 +286,23 @@ def create_order(payload: OrderCreateInput, db: Session = Depends(get_db)):
     try:
         products: dict[int, Product] = {}
         for product_id, quantity in quantities.items():
-            product = db.get(Product, product_id)
-            if not product:
-                raise HTTPException(status_code=404, detail=f"Produk dengan ID {product_id} tidak ditemukan.")
-            if product.stock < quantity:
+            # Conditional SQL update makes stock reservation atomic under concurrent checkouts.
+            reservation = db.execute(
+                update(Product)
+                .where(Product.id == product_id, Product.stock >= quantity)
+                .values(stock=Product.stock - quantity)
+            )
+            if reservation.rowcount != 1:
+                product = db.get(Product, product_id)
+                if not product:
+                    raise HTTPException(status_code=404, detail=f"Produk dengan ID {product_id} tidak ditemukan.")
                 raise HTTPException(status_code=409, detail=f"Stok {product.name} tidak mencukupi. Sisa stok: {product.stock}.")
+            product = db.scalar(
+                select(Product)
+                .where(Product.id == product_id)
+                .execution_options(populate_existing=True)
+            )
             products[product_id] = product
-            product.stock -= quantity
 
         for item in payload.items:
             product = products[item.product_id]
