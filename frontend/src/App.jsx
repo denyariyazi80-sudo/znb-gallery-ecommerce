@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import AdminDashboard from './AdminDashboard.jsx';
 import { ArrowRight, Search, ShoppingBag, Menu, X, Heart, Instagram, ChevronDown, ArrowLeft, Plus, Minus, Trash2 } from 'lucide-react';
 
 const initialProducts = [
@@ -11,7 +12,7 @@ const money = (value) => new Intl.NumberFormat('id-ID', { style: 'currency', cur
 const routeFromPath = () => {
   const path = window.location.pathname.replace(/\/$/, '') || '/';
   if (path.startsWith('/produk/')) return 'produk-' + path.split('/')[2];
-  return ({ '/koleksi': 'koleksi', '/tentang-kami': 'tentang', '/kontak': 'kontak', '/keranjang': 'keranjang', '/checkout': 'checkout' })[path] || 'beranda';
+  return ({ '/koleksi': 'koleksi', '/tentang-kami': 'tentang', '/kontak': 'kontak', '/keranjang': 'keranjang', '/checkout': 'checkout', '/admin': 'admin' })[path] || 'beranda';
 };
 
 export default function App() {
@@ -31,7 +32,7 @@ export default function App() {
   }, []);
 
   const navigate = (nextPage, id) => {
-    const paths = { beranda: '/', koleksi: '/koleksi', tentang: '/tentang-kami', kontak: '/kontak', keranjang: '/keranjang', checkout: '/checkout' };
+    const paths = { beranda: '/', koleksi: '/koleksi', tentang: '/tentang-kami', kontak: '/kontak', keranjang: '/keranjang', checkout: '/checkout', admin: '/admin' };
     const destination = nextPage === 'produk' ? '/produk/' + id : (paths[nextPage] || '/');
     window.history.pushState({}, '', destination);
     setPage(nextPage === 'produk' ? 'produk-' + id : nextPage);
@@ -88,6 +89,7 @@ export default function App() {
       </header>
 
       <main key={page}>
+        {page === 'admin' && <AdminDashboard />}
         {page === 'beranda' && <>
           <section className="hero"><img className="hero-image" src="https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=2000&q=90" alt="Koleksi fashion ZNB Gallery" /><div className="hero-shade" /><div className="hero-copy"><p className="eyebrow light">CURATED FOR YOUR EVERYDAY</p><h1>Wear your<br /><em>own story.</em></h1><p className="hero-description">Pilihan gaya yang terasa personal. Temukan koleksi favoritmu bersama ZNB Gallery.</p><button className="light-cta" onClick={() => navigate('koleksi')}>JELAJAHI KOLEKSI <ArrowRight size={17} /></button></div><div className="hero-index">01 <span /> 04</div></section>
           <section className="intro"><p className="eyebrow">THE ZNB EDIT</p><h2>Style that feels<br /><em>like you.</em></h2><p>Kami percaya gaya terbaik adalah gaya yang membuatmu nyaman menjadi diri sendiri. Temukan pilihan fashion untuk menemani setiap cerita.</p></section>
@@ -109,7 +111,7 @@ export default function App() {
         {page === 'keranjang' && <section className="cart-page section-wrap"><button className="back-link" onClick={() => navigate('koleksi')}><ArrowLeft size={15} /> LANJUT BELANJA</button><p className="eyebrow">YOUR SELECTED PIECES</p><h1 className="page-title">Shopping Bag<span>.</span></h1>{cart.length === 0 ? <div className="empty-cart"><ShoppingBag size={38} /><h2>Keranjangmu masih kosong</h2><p>Temukan produk favoritmu dan tambahkan ke keranjang.</p><button className="dark-cta" onClick={() => navigate('koleksi')}>MULAI BELANJA <ArrowRight size={16} /></button></div> : <div className="cart-layout"><div className="cart-items">{cart.map((item) => <article className="cart-item" key={item.id}><img src={item.image} alt={item.name} /><div className="cart-item-info"><small>{item.category}</small><b>{item.name}</b><strong>{money(item.price * item.quantity)}</strong><div className="quantity-control"><button aria-label="Kurangi jumlah" onClick={() => changeQuantity(item.id, -1)}><Minus size={13} /></button><span>{item.quantity}</span><button aria-label="Tambah jumlah" onClick={() => changeQuantity(item.id, 1)}><Plus size={13} /></button></div><button onClick={() => removeFromCart(item.id)}><Trash2 size={14} /> Hapus</button></div></article>)}</div><aside className="cart-total"><h2>Ringkasan Pesanan</h2><p><span>{cartCount} produk</span><b>{money(cartTotal)}</b></p><p className="total-line"><span>Total sementara</span><strong>{money(cartTotal)}</strong></p><button onClick={() => navigate('checkout')}>LANJUT CHECKOUT <ArrowRight size={15} /></button><small>Biaya pengiriman dihitung pada tahap checkout.</small></aside></div>}</section>}
       </main>
 
-      <footer className="footer"><button className="wordmark footer-mark" onClick={() => navigate('beranda')}><span>ZNB</span><small>GALLERY</small></button><p>Wear your own story.</p><small>© {new Date().getFullYear()} ZNB Gallery. All rights reserved.</small></footer>
+      <footer className="footer"><button className="wordmark footer-mark" onClick={() => navigate('beranda')}><span>ZNB</span><small>GALLERY</small></button><p>Wear your own story.</p><small>© {new Date().getFullYear()} ZNB Gallery. All rights reserved.</small><button className="admin-footer-link" onClick={() => navigate('admin')}>Admin toko</button></footer>
       {notice && <div className="toast" role="status">{notice}</div>}
     </div>
   );
