@@ -1,5 +1,6 @@
 import os
 from datetime import datetime, timedelta, timezone
+import secrets
 from typing import Generator
 
 from fastapi import Depends, FastAPI, HTTPException, status
@@ -8,8 +9,8 @@ from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from pwdlib import PasswordHash
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Integer, String, Text, create_engine, select
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, create_engine, select
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./znb_gallery.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
@@ -60,6 +61,90 @@ class ProductInput(BaseModel):
 class ProductOutput(ProductInput):
     model_config = ConfigDict(from_attributes=True)
     id: int
+
+
+class Order(Base):
+    __tablename__ = "orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    order_number: Mapped[str] = mapped_column(String(40), unique=True, index=True, nullable=False)
+    customer_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    customer_phone: Mapped[str] = mapped_column(String(30), nullable=False)
+    customer_email: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    shipping_address: Mapped[str] = mapped_column(Text, nullable=False)
+    customer_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    subtotal: Mapped[int] = mapped_column(Integer, nullable=False)
+    shipping_cost: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total: Mapped[int] = mapped_column(Integer, nullable=False)
+    payment_method: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
+    payment_status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
+    order_status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
+    shipping_courier: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    tracking_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    items: Mapped[list["OrderItem"]] = relationship(back_populates="order", cascade="all, delete-orphan")
+
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), nullable=False, index=True)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
+    product_name: Mapped[str] = mapped_column(String(180), nullable=False)
+    unit_price: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    size: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    color: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    line_total: Mapped[int] = mapped_column(Integer, nullable=False)
+    order: Mapped["Order"] = relationship(back_populates="items")
+
+
+class OrderItemInput(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: int = Field(ge=1, le=20)
+    size: str | None = Field(default=None, max_length=40)
+    color: str | None = Field(default=None, max_length=60)
+
+
+class OrderCreateInput(BaseModel):
+    customer_name: str = Field(min_length=2, max_length=160)
+    customer_phone: str = Field(min_length=8, max_length=30)
+    customer_email: str | None = Field(default=None, max_length=180)
+    shipping_address: str = Field(min_length=10, max_length=2000)
+    customer_notes: str | None = Field(default=None, max_length=1000)
+    items: list[OrderItemInput] = Field(min_length=1, max_length=30)
+    payment_method: str = Field(default="pending", pattern="^(pending|cod)$")
+
+
+class OrderItemOutput(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    product_id: int | None
+    product_name: str
+    unit_price: int
+    quantity: int
+    size: str | None
+    color: str | None
+    line_total: int
+
+
+class OrderOutput(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    order_number: str
+    customer_name: str
+    customer_phone: str
+    customer_email: str | None
+    shipping_address: str
+    subtotal: int
+    shipping_cost: int
+    total: int
+    payment_method: str
+    payment_status: str
+    order_status: str
+    created_at: datetime
+    items: list[OrderItemOutput]
 
 
 class AdminLoginInput(BaseModel):
@@ -163,6 +248,95 @@ def admin_login(payload: AdminLoginInput):
 @app.get("/api/auth/me")
 def admin_me(current_admin: str = Depends(get_current_admin)):
     return {"username": current_admin, "role": "admin"}
+
+
+@app.post("/api/orders", response_model=OrderOutput, status_code=status.HTTP_201_CREATED)
+def create_order(payload: OrderCreateInput, db: Session = Depends(get_db)):
+    # Merge duplicate product lines so stock checks and deductions stay consistent.
+    quantities: dict[int, int] = {}
+    selections: dict[int, tuple[str | None, str | None]] = {}
+    for item in payload.items:
+        quantities[item.product_id] = quantities.get(item.product_id, 0) + item.quantity
+        selections[item.product_id] = (item.size, item.color)
+
+    order_items: list[OrderItem] = []
+    subtotal = 0
+    try:
+        for product_id, quantity in quantities.items():
+            product = db.get(Product, product_id)
+            if not product:
+                raise HTTPException(status_code=404, detail=f"Produk dengan ID {product_id} tidak ditemukan.")
+            if product.stock < quantity:
+                raise HTTPException(status_code=409, detail=f"Stok {product.name} tidak mencukupi. Sisa stok: {product.stock}.")
+            unit_price = product.price
+            line_total = unit_price * quantity
+            subtotal += line_total
+            size, color = selections[product_id]
+            order_items.append(OrderItem(
+                product_id=product.id,
+                product_name=product.name,
+                unit_price=unit_price,
+                quantity=quantity,
+                size=size,
+                color=color,
+                line_total=line_total,
+            ))
+            product.stock -= quantity
+
+        order = Order(
+            order_number="ZNB-" + datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + secrets.token_hex(3).upper(),
+            customer_name=payload.customer_name,
+            customer_phone=payload.customer_phone,
+            customer_email=payload.customer_email,
+            shipping_address=payload.shipping_address,
+            customer_notes=payload.customer_notes,
+            subtotal=subtotal,
+            shipping_cost=0,
+            total=subtotal,
+            payment_method=payload.payment_method,
+            payment_status="pending",
+            order_status="pending",
+            items=order_items,
+        )
+        db.add(order)
+        db.commit()
+        db.refresh(order)
+        return order
+    except Exception:
+        db.rollback()
+        raise
+
+
+@app.get("/api/orders/{order_number}", response_model=OrderOutput)
+def get_order(order_number: str, db: Session = Depends(get_db)):
+    order = db.scalar(select(Order).where(Order.order_number == order_number))
+    if not order:
+        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
+    return order
+
+
+@app.get("/api/admin/orders", response_model=list[OrderOutput])
+def list_admin_orders(
+    db: Session = Depends(get_db),
+    current_admin: str = Depends(get_current_admin),
+):
+    return list(db.scalars(select(Order).order_by(Order.created_at.desc())).all())
+
+
+@app.patch("/api/admin/orders/{order_number}/status", response_model=OrderOutput)
+def update_order_status(
+    order_number: str,
+    order_status: str = Field(pattern="^(pending|processing|shipped|completed|cancelled)$"),
+    db: Session = Depends(get_db),
+    current_admin: str = Depends(get_current_admin),
+):
+    order = db.scalar(select(Order).where(Order.order_number == order_number))
+    if not order:
+        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
+    order.order_status = order_status
+    db.commit()
+    db.refresh(order)
+    return order
 
 
 @app.get("/api/products", response_model=list[ProductOutput])
