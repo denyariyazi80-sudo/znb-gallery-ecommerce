@@ -78,6 +78,26 @@ export default function AdminDashboard() {
     }
   };
 
+  const updateShipping = async (orderNumber) => {
+    const shipping_courier = window.prompt('Nama kurir/ekspedisi (contoh: JNE, J&T, SiCepat):');
+    if (!shipping_courier || !shipping_courier.trim()) return;
+    const tracking_number = window.prompt('Masukkan nomor resi:');
+    if (!tracking_number || !tracking_number.trim()) return;
+    try {
+      const response = await fetch(API_BASE + '/api/admin/orders/' + encodeURIComponent(orderNumber) + '/shipping', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ shipping_courier: shipping_courier.trim(), tracking_number: tracking_number.trim() }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Data pengiriman gagal disimpan.');
+      setOrders((current) => current.map((order) => order.order_number === orderNumber ? data : order));
+      setMessage('Data pengiriman ' + orderNumber + ' berhasil diperbarui.');
+    } catch (error) {
+      setMessage(error.message);
+    }
+  };
+
   useEffect(() => {
     const verifySession = async () => {
       if (!token) { setAuthChecking(false); return; }
@@ -219,7 +239,7 @@ export default function AdminDashboard() {
     <div className="admin-list-heading"><h2 className="admin-list-title">Pesanan pelanggan</h2><button onClick={loadOrders}><RefreshCw size={14}/> Refresh pesanan</button></div>
     {ordersLoading ? <p className="page-lead">Memuat pesanan...</p> : orders.length === 0 ? <p className="page-lead">Belum ada pesanan masuk.</p> : <div className="admin-product-list">{orders.map((order) => <article key={order.order_number} className="admin-order-card">
       <div><b>{order.order_number}</b><small>{new Date(order.created_at).toLocaleString('id-ID')} · {order.customer_name} · {order.customer_phone}</small><small>{order.shipping_address}</small><small>{order.items.map((item) => item.product_name + ' × ' + item.quantity).join(', ')}</small><strong>Rp {Number(order.total).toLocaleString('id-ID')} · {order.payment_method === 'cod' ? 'COD' : 'Transfer/QRIS manual'}</strong><small>Status pembayaran: {order.payment_status}</small></div>
-      <label>Status pesanan<select value={order.order_status} onChange={(event) => changeOrderStatus(order.order_number, event.target.value)}>{['pending','processing','shipped','completed','cancelled'].map((status) => <option key={status} value={status}>{status}</option>)}</select></label><label>Status pembayaran<select value={order.payment_status} onChange={(event) => changePaymentStatus(order.order_number, event.target.value)}>{['pending','paid','failed','refunded'].map((status) => <option key={status} value={status}>{status}</option>)}</select></label>
+      <label>Status pesanan<select value={order.order_status} onChange={(event) => changeOrderStatus(order.order_number, event.target.value)}>{['pending','processing','shipped','completed','cancelled'].map((status) => <option key={status} value={status}>{status}</option>)}</select></label><label>Status pembayaran<select value={order.payment_status} onChange={(event) => changePaymentStatus(order.order_number, event.target.value)}>{['pending','paid','failed','refunded'].map((status) => <option key={status} value={status}>{status}</option>)}</select></label><small>Ekspedisi: {order.shipping_courier || 'Belum diatur'} · Resi: {order.tracking_number || '-'}</small><button type="button" onClick={() => updateShipping(order.order_number)}>Atur kurir & nomor resi</button>
     </article>)}</div>}
         <p className="detail-note">Akses pengelolaan dilindungi login admin. Jangan menyimpan kredensial di source code.</p>
   </section>;
