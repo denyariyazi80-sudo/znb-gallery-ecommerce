@@ -63,3 +63,14 @@ The authenticated Admin Dashboard now loads `GET /api/admin/orders` and can upda
 - The checkout preserves separate order lines for the same product when size or color selections differ, while aggregating quantities for stock validation.
 
 These controls are operational safeguards, not a substitute for an automated payment-provider webhook, refund integration, transaction idempotency, or concurrency testing.
+
+
+## Shipping operations
+
+The admin shipping endpoint accepts courier name, tracking number, and shipping cost in rupiah. The server recalculates the order total as subtotal plus shipping cost. The admin interface exposes these fields when recording shipment details.
+
+An order cannot move to `shipped` until courier and tracking details exist. An order cannot move to `completed` until its payment status is `paid`. Shipping fees cannot be changed after payment is marked paid. Orders already shipped or completed cannot be cancelled through the current admin status endpoint.
+
+## Automated checks
+
+GitHub Actions runs the backend pytest suite and frontend Vite production build on pushes to the development branch and pull requests targeting `main`. The test suite covers checkout pricing/stock, admin authentication, cancellation stock restoration, payment rules, and shipping operations.
