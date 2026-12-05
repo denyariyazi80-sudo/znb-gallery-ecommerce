@@ -1,0 +1,154 @@
+import os
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app import main
+
+
+@pytest.fixture()
+def client(monkeypatch):
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    TestingSession = sessionmaker(bind=test_engine, autoflush=False, autocommit=False)
+    main.Base.metadata.create_all(bind=test_engine)
+
+    def override_get_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    main.app.dependency_overrides[main.get_db] = override_get_db
+    monkeypatch.setattr(main, "ADMIN_USERNAME", "test-admin")
+    monkeypatch.setattr(main, "ADMIN_PASSWORD_HASH", main.password_hash.hash("Test-Admin-Password-123!"))
+    monkeypatch.setattr(main, "JWT_SECRET_KEY", "test-secret-key-that-is-long-enough-for-unit-tests")
+    with TestClient(main.app) as test_client:
+        yield test_client
+    main.app.dependency_overrides.clear()
+    main.Base.metadata.drop_all(bind=test_engine)
+    test_engine.dispose()
+
+
+def admin_token(client):
+    response = client.post(
+        "/api/auth/login",
+        json={"username": "test-admin", "password": "Test-Admin-Password-123!"},
+    )
+    assert response.status_code == 200
+    return response.json()["access_token"]
+
+
+def create_product(client, stock=5, price=125000):
+    token = admin_token(client)
+    response = client.post(
+        "/api/products",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "name": "Gamis Uji",
+            "category": "Gamis",
+            "price": price,
+            "stock": stock,
+            "image_url": None,
+            "description": "Produk untuk pengujian",
+            "sizes": "M,L",
+            "colors": "Hitam",
+            "tag": "TEST",
+        },
+    )
+    assert response.status_code == 201
+    return response.json(), token
+
+
+def checkout_payload(product_id, quantity=2, payment_method="cod"):
+    return {
+        "customer_name": "Pembeli Uji",
+        "customer_phone": "081234567890",
+        "customer_email": "uji@example.com",
+        "shipping_address": "Jalan Pengujian Nomor 10, Bandung, Jawa Barat",
+        "customer_notes": None,
+        "payment_method": payment_method,
+        "items": [{"product_id": product_id, "quantity": quantity, "size": "L", "color": "Hitam"}],
+    }
+
+
+def test_checkout_uses_server_price_and_deducts_stock(client):
+    product, _ = create_product(client, stock=5, price=125000)
+    response = client.post("/api/orders", json=checkout_payload(product["id"], quantity=2))
+    assert response.status_code == 201
+    order = response.json()
+    assert order["subtotal"] == 250000
+    assert order["total"] == 250000
+    assert order["items"][0]["unit_price"] == 125000
+    assert client.get(f"/api/products/{product['id']}").json()["stock"] == 3
+
+
+def test_checkout_rejects_insufficient_stock_without_deduction(client):
+    product, _ = create_product(client, stock=1)
+    response = client.post("/api/orders", json=checkout_payload(product["id"], quantity=2))
+    assert response.status_code == 409
+    assert client.get(f"/api/products/{product['id']}").json()["stock"] == 1
+
+
+def test_admin_can_cancel_order_and_restore_stock_once(client):
+    product, token = create_product(client, stock=5)
+    order = client.post("/api/orders", json=checkout_payload(product["id"], quantity=2)).json()
+    headers = {"Authorization": f"Bearer {token}"}
+    url = f"/api/admin/orders/{order['order_number']}/status"
+    cancelled = client.patch(url + "?order_status=cancelled", headers=headers)
+    assert cancelled.status_code == 200
+    assert client.get(f"/api/products/{product['id']}").json()["stock"] == 5
+    repeated = client.patch(url + "?order_status=cancelled", headers=headers)
+    assert repeated.status_code == 200
+    assert client.get(f"/api/products/{product['id']}").json()["stock"] == 5
+
+
+def test_admin_endpoints_require_authentication(client):
+    assert client.get("/api/admin/orders").status_code == 401
+    assert client.patch("/api/admin/orders/UNKNOWN/status?order_status=cancelled").status_code == 401
+
+
+def test_admin_can_record_manual_payment_and_shipping(client):
+    product, token = create_product(client)
+    order = client.post("/api/orders", json=checkout_payload(product["id"], payment_method="manual_transfer")).json()
+    headers = {"Authorization": f"Bearer {token}"}
+    payment = client.patch(
+        f"/api/admin/orders/{order['order_number']}/payment-status?payment_status=paid",
+        headers=headers,
+    )
+    assert payment.status_code == 200
+    shipping = client.patch(
+        f"/api/admin/orders/{order['order_number']}/shipping",
+        headers=headers,
+        json={"shipping_courier": "JNE", "tracking_number": "JNE123456789"},
+    )
+    assert shipping.status_code == 200
+    assert shipping.json()["shipping_courier"] == "JNE"
+    assert shipping.json()["tracking_number"] == "JNE123456789"
+
+
+def test_paid_order_requires_refund_before_cancellation(client):
+    product, token = create_product(client)
+    order = client.post("/api/orders", json=checkout_payload(product["id"])).json()
+    headers = {"Authorization": f"Bearer {token}"}
+    paid = client.patch(
+        f"/api/admin/orders/{order['order_number']}/payment-status?payment_status=paid",
+        headers=headers,
+    )
+    assert paid.status_code == 200
+    cancelled = client.patch(
+        f"/api/admin/orders/{order['order_number']}/status?order_status=cancelled",
+        headers=headers,
+    )
+    assert cancelled.status_code == 409
