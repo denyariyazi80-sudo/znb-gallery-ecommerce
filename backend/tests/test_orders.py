@@ -94,6 +94,20 @@ def test_checkout_uses_server_price_and_deducts_stock(client):
     assert client.get(f"/api/products/{product['id']}").json()["stock"] == 3
 
 
+def test_checkout_retry_with_same_idempotency_key_creates_one_order_and_reserves_stock_once(client):
+    product, _ = create_product(client, stock=5, price=125000)
+    payload = checkout_payload(product["id"], quantity=2)
+    payload["idempotency_key"] = "checkout-retry-test-key-0001"
+
+    first = client.post("/api/orders", json=payload)
+    retry = client.post("/api/orders", json=payload)
+
+    assert first.status_code == 201
+    assert retry.status_code == 201
+    assert retry.json()["order_number"] == first.json()["order_number"]
+    assert client.get(f"/api/products/{product['id']}").json()["stock"] == 3
+
+
 def test_checkout_rejects_insufficient_stock_without_deduction(client):
     product, _ = create_product(client, stock=1)
     response = client.post("/api/orders", json=checkout_payload(product["id"], quantity=2))
