@@ -252,36 +252,37 @@ def admin_me(current_admin: str = Depends(get_current_admin)):
 
 @app.post("/api/orders", response_model=OrderOutput, status_code=status.HTTP_201_CREATED)
 def create_order(payload: OrderCreateInput, db: Session = Depends(get_db)):
-    # Merge duplicate product lines so stock checks and deductions stay consistent.
+    # Aggregate quantities only for stock validation; preserve each size/color line in the order.
     quantities: dict[int, int] = {}
-    selections: dict[int, tuple[str | None, str | None]] = {}
     for item in payload.items:
         quantities[item.product_id] = quantities.get(item.product_id, 0) + item.quantity
-        selections[item.product_id] = (item.size, item.color)
 
     order_items: list[OrderItem] = []
     subtotal = 0
     try:
+        products: dict[int, Product] = {}
         for product_id, quantity in quantities.items():
             product = db.get(Product, product_id)
             if not product:
                 raise HTTPException(status_code=404, detail=f"Produk dengan ID {product_id} tidak ditemukan.")
             if product.stock < quantity:
                 raise HTTPException(status_code=409, detail=f"Stok {product.name} tidak mencukupi. Sisa stok: {product.stock}.")
-            unit_price = product.price
-            line_total = unit_price * quantity
+            products[product_id] = product
+            product.stock -= quantity
+
+        for item in payload.items:
+            product = products[item.product_id]
+            line_total = product.price * item.quantity
             subtotal += line_total
-            size, color = selections[product_id]
             order_items.append(OrderItem(
                 product_id=product.id,
                 product_name=product.name,
-                unit_price=unit_price,
-                quantity=quantity,
-                size=size,
-                color=color,
+                unit_price=product.price,
+                quantity=item.quantity,
+                size=item.size,
+                color=item.color,
                 line_total=line_total,
             ))
-            product.stock -= quantity
 
         order = Order(
             order_number="ZNB-" + datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + secrets.token_hex(3).upper(),
