@@ -1436,7 +1436,6 @@ async def biteship_shipping_webhook(request: Request, db: Session = Depends(get_
     elif event == "order.price":
         try:
             order.actual_shipping_cost = int(payload.get("price"))
-            order.shipping_status = "price_updated"
         except (TypeError, ValueError):
             raise HTTPException(status_code=400, detail="Nilai harga pengiriman Biteship tidak valid.")
     if delivery_id:
