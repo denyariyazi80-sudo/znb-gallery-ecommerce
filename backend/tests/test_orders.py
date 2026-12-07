@@ -519,6 +519,20 @@ def test_biteship_cod_booking_and_shipping_webhook_update_tracking(client, monke
     assert tracked.json()["shipping_status"] == "delivered"
     assert tracked.json()["order_status"] == "completed"
 
+    price_event = {
+        "event": "order.price",
+        "order_id": "biteship-order-test-001",
+        "price": 21000,
+        "status": "delivered",
+    }
+    price_headers = {"x-biteship-signature": "unit-biteship-webhook-secret", "x-biteship-delivery-id": "delivery-price-001"}
+    first_price = client.post("/api/webhooks/biteship", headers=price_headers, json=price_event)
+    duplicate_price = client.post("/api/webhooks/biteship", headers=price_headers, json={**price_event, "price": 999999})
+    assert first_price.status_code == 200
+    assert duplicate_price.json()["status"] == "duplicate"
+    refreshed = client.get(f"/api/orders/{order['order_number']}/status?phone=081234567890")
+    assert refreshed.json()["actual_shipping_cost"] == 21000
+
 
 def test_reward_redemption_applies_discount_and_cancellation_releases_coupon(client):
     product, admin_access_token = create_product(client, price=125000)
