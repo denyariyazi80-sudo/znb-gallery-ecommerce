@@ -1056,3 +1056,21 @@ def test_game_center_serves_rotating_server_validated_quiz(client, monkeypatch):
     assert answer.status_code == 200
     assert answer.json()["correct"] is True
     assert answer.json()["points_awarded"] == 10
+
+
+def test_production_mode_rejects_ephemeral_sqlite_database():
+    import os
+    import subprocess
+
+    environment = os.environ.copy()
+    environment["APP_ENV"] = "production"
+    environment["DATABASE_URL"] = "sqlite:///./unsafe-production.db"
+    result = subprocess.run(
+        [sys.executable, "-c", "import app.main"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=environment,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "Production wajib menggunakan DATABASE_URL PostgreSQL" in result.stderr
