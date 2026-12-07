@@ -55,6 +55,7 @@ export default function App() {
     const destination = nextPage === 'produk' ? '/produk/' + id : (paths[nextPage] || '/');
     window.history.pushState({}, '', destination);
     setPage(nextPage === 'produk' ? 'produk-' + id : nextPage);
+    if (nextPage === 'produk') { setSelectedSize(''); setSelectedColor(''); }
     setMenuOpen(false);
     window.scrollTo(0, 0);
   };
