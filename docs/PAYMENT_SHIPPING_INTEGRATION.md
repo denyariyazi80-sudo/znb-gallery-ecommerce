@@ -54,6 +54,19 @@ Security requirements:
 
 Before implementing a real gateway, the store owner must choose a provider and provide access to its merchant dashboard. The merchant must complete any identity/business verification required by that provider. The implementation then needs the provider's official API documentation, sandbox credentials, webhook setup, and agreed settlement/refund process.
 
+## Biteship implementation status
+
+The development branch now includes:
+- Rates API requests using origin and destination postal codes plus server-loaded product values and configured parcel weight/dimensions.
+- Short-lived shipping quotes stored server-side; checkout sends only the quote ID, and the backend calculates shipping cost and total from the stored quote.
+- COD rate requests include the server-calculated COD amount and only return courier services that report COD support.
+- Admin-only shipment booking through Biteship Order API after online payment is confirmed, or for a COD order.
+- Biteship status and waybill webhook with a configurable shared-secret header. Empty validation requests are accepted; non-empty events are rejected unless the webhook secret is configured.
+
+Required environment values include `BITESHIP_API_KEY`, `BITESHIP_ORIGIN_POSTAL_CODE`, origin contact name/phone/address, parcel default weight/dimensions, and `BITESHIP_WEBHOOK_SECRET`. Configure the webhook URL as `https://<backend-domain>/api/webhooks/biteship` and set the same custom header name/value in the Biteship dashboard as in the backend environment. The test/live mode is selected by the API key. Biteship states that the API key alone does not activate the live Order API; the merchant must request activation. See the [authentication guide](https://biteship.com/id/docs/api/authentication), [Rates API](https://biteship.com/id/docs/api/rates/retrieve), [Order API](https://biteship.com/id/docs/api/orders/create), and [webhook guide](https://biteship.com/id/docs/api/webhook/overview).
+
+The source integration is implemented but cannot book real shipments until ZNB Gallery provides its pickup address, correct package weights/dimensions, Biteship key, and Order API activation. The current default parcel weight/dimensions are configuration defaults only and must be checked against actual packaging before production.
+
 ## Shipping and COD architecture
 
 Shipping should use a separate provider adapter. A provider integration can support:
@@ -79,5 +92,5 @@ Until a courier is selected and credentials are approved, the current admin-ente
 
 ## Not yet implemented
 
-- Biteship courier rate quotation, shipment booking, airway-bill/label generation, tracking webhooks, and COD settlement are not yet integrated. These require the store's pickup address/postal code, parcel weight/dimensions, Biteship API key, and Order API activation.
+- Biteship label printing and COD settlement reconciliation are not yet implemented. These require additional provider workflow and merchant-account testing.
 - Midtrans production activation and sandbox/live end-to-end verification remain pending merchant credentials and account configuration.
