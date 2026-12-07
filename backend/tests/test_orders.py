@@ -616,6 +616,13 @@ def test_reward_redemption_applies_discount_and_cancellation_releases_coupon(cli
     assert order.json()["discount_amount"] == 20000
     assert order.json()["total"] == 105000
 
+    # A redeemed code cannot be attached to a second concurrent/new order.
+    second_payload = checkout_payload(product["id"], quantity=1, payment_method="manual_transfer")
+    second_payload["reward_code"] = coupon_code
+    second_payload["idempotency_key"] = "reward-order-key-second-01"
+    second_order = client.post("/api/orders", headers=customer_headers, json=second_payload)
+    assert second_order.status_code == 404
+
     cancelled = client.patch(
         f"/api/admin/orders/{order.json()['order_number']}/status?order_status=cancelled",
         headers=admin_headers,
