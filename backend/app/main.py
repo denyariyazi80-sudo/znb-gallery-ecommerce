@@ -720,31 +720,48 @@ def update_product(
     for key, value in payload.model_dump(exclude={"variants"}).items():
         setattr(product, key, value)
     if payload.variants is not None:
-        existing = { (v.size.casefold(), v.color.casefold()): v for v in product.variants }
+        existing_variants = list(product.variants)
+        existing_by_key = {(v.size.casefold(), v.color.casefold()): v for v in existing_variants}
+        existing_by_sku = {v.sku: v for v in existing_variants}
         incoming_keys = set()
+        incoming_skus = set()
         for variant_data in payload.variants:
             key = (variant_data.size.casefold(), variant_data.color.casefold())
+            sku_value = (variant_data.sku or "").strip()
+            if key in incoming_keys:
+                raise HTTPException(status_code=409, detail="Kombinasi ukuran dan warna varian tidak boleh duplikat.")
             incoming_keys.add(key)
-            variant = existing.get(key)
+            if sku_value:
+                if sku_value in incoming_skus:
+                    raise HTTPException(status_code=409, detail="SKU varian tidak boleh duplikat.")
+                incoming_skus.add(sku_value)
+            variant = existing_by_sku.get(sku_value) if sku_value else None
+            variant = variant or existing_by_key.get(key)
+            if sku_value:
+                duplicate_sku = db.scalar(select(ProductVariant).where(ProductVariant.sku == sku_value))
+                if duplicate_sku and (variant is None or duplicate_sku.id != variant.id):
+                    raise HTTPException(status_code=409, detail=f"SKU {sku_value} sudah digunakan produk lain.")
             if variant:
-                variant.sku = (variant_data.sku or "").strip() or variant.sku
+                variant.sku = sku_value or variant.sku
+                variant.size = variant_data.size
+                variant.color = variant_data.color
                 variant.stock = variant_data.stock
                 variant.price_override = variant_data.price_override
                 variant.is_active = variant_data.is_active
             else:
                 db.add(ProductVariant(
                     product_id=product.id,
-                    sku=(variant_data.sku or "").strip() or "ZNB-" + secrets.token_hex(5).upper(),
+                    sku=sku_value or "ZNB-" + secrets.token_hex(5).upper(),
                     size=variant_data.size,
                     color=variant_data.color,
                     stock=variant_data.stock,
                     price_override=variant_data.price_override,
                     is_active=variant_data.is_active,
                 ))
-        for key, variant in existing.items():
-            if key not in incoming_keys:
+        for variant in existing_variants:
+            if (variant.size.casefold(), variant.color.casefold()) not in incoming_keys:
                 variant.is_active = False
-        product.stock = sum(v.stock for v in product.variants if v.is_active and (v.size.casefold(), v.color.casefold()) in incoming_keys) + sum(v.stock for v in payload.variants if (v.size.casefold(), v.color.casefold()) not in existing)
+        product.stock = sum(v.stock for v in payload.variants if v.is_active)
     db.commit()
     db.refresh(product)
     return product
