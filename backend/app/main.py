@@ -92,6 +92,8 @@ class Order(Base):
     payment_token: Mapped[str | None] = mapped_column(String(500), nullable=True)
     payment_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     payment_session_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    discount_amount: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reward_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     order_status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
     shipping_courier: Mapped[str | None] = mapped_column(String(60), nullable=True)
     shipping_service: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -135,6 +137,7 @@ class OrderCreateInput(BaseModel):
     items: list[OrderItemInput] = Field(min_length=1, max_length=30)
     payment_method: str = Field(default="manual_transfer", pattern="^(manual_transfer|qris_manual|midtrans_snap|cod)$")
     shipping_quote_id: str | None = Field(default=None, max_length=64)
+    reward_code: str | None = Field(default=None, max_length=40)
     destination_postal_code: str | None = Field(default=None, pattern=r"^\d{5}$")
     idempotency_key: str | None = Field(default=None, min_length=16, max_length=100)
 
@@ -160,6 +163,8 @@ class OrderOutput(BaseModel):
     customer_email: str | None
     shipping_address: str
     subtotal: int
+    discount_amount: int
+    reward_code: str | None
     shipping_cost: int
     total: int
     payment_method: str
@@ -659,6 +664,35 @@ class GameActivity(Base):
     points_awarded: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
+
+
+
+class Reward(Base):
+    __tablename__ = "rewards"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    points_cost: Mapped[int] = mapped_column(Integer, nullable=False)
+    discount_value: Mapped[int] = mapped_column(Integer, nullable=False)
+    stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class RewardRedemption(Base):
+    __tablename__ = "reward_redemptions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), nullable=False, index=True)
+    reward_id: Mapped[int] = mapped_column(ForeignKey("rewards.id"), nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    points_spent: Mapped[int] = mapped_column(Integer, nullable=False)
+    discount_value: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    applied_order_number: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
 class ShippingQuote(Base):
