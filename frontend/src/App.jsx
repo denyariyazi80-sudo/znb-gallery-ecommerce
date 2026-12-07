@@ -32,7 +32,7 @@ export default function App() {
   const [completedOrder, setCompletedOrder] = useState(null);
   const [selectedSize, setSelectedSize] = useState('');
   const [selectedColor, setSelectedColor] = useState('');
-  const [trackingForm, setTrackingForm] = useState({ orderNumber: '', phone: '' });
+  const [trackingForm, setTrackingForm] = useState({ orderNumber: new URLSearchParams(window.location.search).get('order_id') || '', phone: '' });
   const [trackingResult, setTrackingResult] = useState(null);
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [trackingError, setTrackingError] = useState('');
@@ -204,6 +204,17 @@ export default function App() {
                 });
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok) throw new Error(data.detail || 'Pesanan belum dapat diproses. Silakan coba kembali.');
+                if (paymentMethod === 'midtrans_snap') {
+                  const paymentResponse = await fetch(API_BASE + '/api/payments/midtrans/' + encodeURIComponent(data.order_number) + '/snap', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...(customerToken ? { Authorization: 'Bearer ' + customerToken } : {}) },
+                    body: JSON.stringify({ phone: customer.phone.trim() }),
+                  });
+                  const payment = await paymentResponse.json().catch(() => ({}));
+                  if (!paymentResponse.ok) throw new Error(payment.detail || 'Sesi pembayaran belum dapat dibuat. Pesanan tersimpan dan dapat dicoba kembali.');
+                  window.location.assign(payment.redirect_url);
+                  return;
+                }
                 setCompletedOrder(data);
                 localStorage.removeItem('znb-checkout-key');
                 setCart([]);
@@ -220,7 +231,7 @@ export default function App() {
               <label>Email (opsional)<input type="email" value={customer.email} onChange={(event) => setCustomer({ ...customer, email: event.target.value })} placeholder="nama@email.com" /></label>
               <label>Alamat lengkap<textarea required minLength="10" rows="4" value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} placeholder="Jalan, nomor rumah, kecamatan, kota, provinsi, kode pos" /></label>
               <label>Catatan pesanan (opsional)<textarea rows="2" value={customer.notes} onChange={(event) => setCustomer({ ...customer, notes: event.target.value })} placeholder="Catatan tambahan" /></label>
-              <label>Metode pembayaran<select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option value="cod">Bayar di tempat (COD)</option><option value="manual_transfer">Transfer bank (konfirmasi manual)</option><option value="qris_manual">QRIS (konfirmasi manual)</option></select></label>
+              <label>Metode pembayaran<select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option value="cod">Bayar di tempat (COD)</option><option value="manual_transfer">Transfer bank (konfirmasi manual)</option><option value="qris_manual">QRIS manual (konfirmasi manual)</option><option value="midtrans_snap">Pembayaran online: QRIS, transfer bank, e-wallet</option></select></label>
               <button className="dark-cta" type="submit" disabled={submittingOrder}>{submittingOrder ? 'MEMPROSES PESANAN...' : 'BUAT PESANAN'} <ArrowRight size={15} /></button>
               <p className="detail-note">Pesanan akan tersimpan di sistem. Pembayaran digital belum terhubung otomatis; jangan transfer sebelum menerima konfirmasi resmi dari ZNB Gallery.</p>
             </form>
