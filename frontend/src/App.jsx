@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import AdminDashboard from './AdminDashboard.jsx';
+import CustomerPortal from './CustomerPortal.jsx';
+import GameCenter from './GameCenter.jsx';
 import { ArrowRight, Search, ShoppingBag, Menu, X, Heart, Instagram, ChevronDown, ArrowLeft, Plus, Minus, Trash2 } from 'lucide-react';
 
 const initialProducts = [
@@ -13,7 +15,7 @@ const money = (value) => new Intl.NumberFormat('id-ID', { style: 'currency', cur
 const routeFromPath = () => {
   const path = window.location.pathname.replace(/\/$/, '') || '/';
   if (path.startsWith('/produk/')) return 'produk-' + path.split('/')[2];
-  return ({ '/koleksi': 'koleksi', '/tentang-kami': 'tentang', '/kontak': 'kontak', '/keranjang': 'keranjang', '/checkout': 'checkout', '/admin': 'admin', '/lacak-pesanan': 'lacak' })[path] || 'beranda';
+  return ({ '/koleksi': 'koleksi', '/tentang-kami': 'tentang', '/kontak': 'kontak', '/keranjang': 'keranjang', '/checkout': 'checkout', '/admin': 'admin', '/lacak-pesanan': 'lacak', '/akun': 'akun', '/game-center': 'game' })[path] || 'beranda';
 };
 
 export default function App() {
@@ -34,6 +36,8 @@ export default function App() {
   const [trackingResult, setTrackingResult] = useState(null);
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [trackingError, setTrackingError] = useState('');
+  const [customerToken, setCustomerToken] = useState(() => localStorage.getItem('znb-customer-token') || '');
+  const [member, setMember] = useState(() => { try { return JSON.parse(localStorage.getItem('znb-customer') || 'null'); } catch { return null; } });
 
   useEffect(() => {
     const onPopState = () => { setPage(routeFromPath()); setMenuOpen(false); window.scrollTo(0, 0); };
@@ -42,7 +46,7 @@ export default function App() {
   }, []);
 
   const navigate = (nextPage, id) => {
-    const paths = { beranda: '/', koleksi: '/koleksi', tentang: '/tentang-kami', kontak: '/kontak', keranjang: '/keranjang', checkout: '/checkout', admin: '/admin', lacak: '/lacak-pesanan' };
+    const paths = { beranda: '/', koleksi: '/koleksi', tentang: '/tentang-kami', kontak: '/kontak', keranjang: '/keranjang', checkout: '/checkout', admin: '/admin', lacak: '/lacak-pesanan', akun: '/akun', game: '/game-center' };
     const destination = nextPage === 'produk' ? '/produk/' + id : (paths[nextPage] || '/');
     window.history.pushState({}, '', destination);
     setPage(nextPage === 'produk' ? 'produk-' + id : nextPage);
@@ -51,6 +55,15 @@ export default function App() {
   };
 
   useEffect(() => { localStorage.setItem("znb-cart", JSON.stringify(cart)); }, [cart]);
+  useEffect(() => {
+    if (!customerToken) return;
+    fetch(API_BASE + '/api/customers/me', { headers: { Authorization: 'Bearer ' + customerToken } })
+      .then(async response => { const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.detail || 'Sesi pelanggan tidak valid.'); return data; })
+      .then(data => { setMember(data); localStorage.setItem('znb-customer', JSON.stringify(data)); })
+      .catch(() => { setCustomerToken(''); setMember(null); localStorage.removeItem('znb-customer-token'); localStorage.removeItem('znb-customer'); });
+  }, [customerToken]);
+  const handleCustomerAuthenticated = (token, profile) => { setCustomerToken(token); setMember(profile); localStorage.setItem('znb-customer-token', token); localStorage.setItem('znb-customer', JSON.stringify(profile)); };
+  const handleCustomerLogout = () => { setCustomerToken(''); setMember(null); localStorage.removeItem('znb-customer-token'); localStorage.removeItem('znb-customer'); navigate('beranda'); };
   useEffect(() => { fetch(API_BASE + '/api/products').then((response) => { if (!response.ok) throw new Error('API error'); return response.json(); }).then((items) => setCatalog(items.map((item) => ({ ...item, image: item.image_url || item.image || '' })))).catch(() => {}); }, []);
 
 
@@ -119,12 +132,16 @@ export default function App() {
         </nav>
         <div className="header-actions">
           <label className="search-box"><Search size={17} /><input value={query} onChange={(event) => { setQuery(event.target.value); if (page !== 'koleksi') navigate('koleksi'); }} placeholder="Cari produk..." /></label>
+          <button className="cart-button" onClick={() => navigate('akun')} aria-label="Akun pelanggan"><span>{member ? member.username : 'Akun'}</span></button>
+          <button className="cart-button" onClick={() => navigate('game')} aria-label="Game Center"><span>Game Center</span></button>
           <button className="cart-button" onClick={() => navigate('keranjang')} aria-label="Keranjang belanja"><ShoppingBag size={19} /><span>Keranjang</span><b>{cartCount}</b></button>
         </div>
       </header>
 
       <main key={page}>
         {page === 'admin' && <AdminDashboard />}
+        {page === 'akun' && <CustomerPortal token={customerToken} customer={member} onAuthenticated={handleCustomerAuthenticated} onLogout={handleCustomerLogout} />}
+        {page === 'game' && <GameCenter token={customerToken} onLogin={() => navigate('akun')} />}
         {page === 'beranda' && <>
           <section className="hero"><img className="hero-image" src="https://mohbymeera.com/cdn/shop/articles/The_Hidden_Cost_of_Relocation_No_One_Talks_About__2025_12_24T175711.webp?v=1766579543" alt="Koleksi fashion ZNB Gallery" /><div className="hero-shade" /><div className="hero-copy"><p className="eyebrow light">CURATED FOR YOUR EVERYDAY</p><h1>Wear your<br /><em>own story.</em></h1><p className="hero-description">Pilihan gaya yang terasa personal. Temukan koleksi favoritmu bersama ZNB Gallery.</p><button className="light-cta" onClick={() => navigate('koleksi')}>JELAJAHI KOLEKSI <ArrowRight size={17} /></button></div><div className="hero-index">01 <span /> 04</div></section>
           <section className="intro"><p className="eyebrow">THE ZNB EDIT</p><h2>Style that feels<br /><em>like you.</em></h2><p>Kami percaya gaya terbaik adalah gaya yang membuatmu nyaman menjadi diri sendiri. Temukan pilihan fashion untuk menemani setiap cerita.</p></section>
