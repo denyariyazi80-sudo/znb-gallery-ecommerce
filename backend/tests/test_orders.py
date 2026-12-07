@@ -954,3 +954,39 @@ def test_product_creation_and_editor_stock_changes_are_audited(client):
     assert history[0]["quantity_delta"] == 3
     assert history[0]["stock_before"] == 4
     assert history[0]["stock_after"] == 7
+
+
+def test_admin_sales_report_aggregates_paid_orders_and_filters_dates(client):
+    product, token = create_product(client, price=125000)
+    headers = {"Authorization": f"Bearer {token}"}
+    payload = checkout_payload(product["id"], quantity=2, payment_method="cod")
+    payload["idempotency_key"] = "sales-report-order-key-0001"
+    created = client.post("/api/orders", json=payload)
+    assert created.status_code == 201
+    order_number = created.json()["order_number"]
+
+    unauthorized = client.get("/api/admin/reports/sales")
+    assert unauthorized.status_code == 401
+
+    paid = client.patch(
+        f"/api/admin/orders/{order_number}/payment-status?payment_status=paid",
+        headers=headers,
+    )
+    assert paid.status_code == 200
+
+    report = client.get("/api/admin/reports/sales", headers=headers)
+    assert report.status_code == 200
+    data = report.json()
+    assert data["order_count"] == 1
+    assert data["paid_order_count"] == 1
+    assert data["gross_paid"] == 250000
+    assert data["product_revenue"] == 250000
+    assert data["average_order_value"] == 250000
+    assert data["top_products"][0]["product_name"] == "Gamis Uji"
+    assert data["top_products"][0]["quantity"] == 2
+
+    invalid_range = client.get(
+        "/api/admin/reports/sales?date_from=2026-12-08&date_to=2026-12-01",
+        headers=headers,
+    )
+    assert invalid_range.status_code == 422
