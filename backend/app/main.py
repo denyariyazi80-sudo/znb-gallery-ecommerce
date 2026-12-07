@@ -1420,8 +1420,8 @@ async def biteship_shipping_webhook(request: Request, db: Session = Depends(get_
     biteship_order_id = str(payload.get("order_id", ""))
     if not event or not biteship_order_id:
         return {"status": "ignored"}
-    delivery_id = request.headers.get("x-biteship-delivery-id", "").strip()
-    if delivery_id and db.scalar(select(BiteshipWebhookEvent).where(BiteshipWebhookEvent.delivery_id == delivery_id)):
+    delivery_id = request.headers.get("x-biteship-delivery-id", "").strip() or hashlib.sha256(raw_body).hexdigest()
+    if db.scalar(select(BiteshipWebhookEvent).where(BiteshipWebhookEvent.delivery_id == delivery_id)):
         return {"status": "duplicate", "delivery_id": delivery_id}
     order = db.scalar(select(Order).where(Order.biteship_order_id == biteship_order_id))
     if not order:
@@ -1440,12 +1440,11 @@ async def biteship_shipping_webhook(request: Request, db: Session = Depends(get_
             order.actual_shipping_cost = int(payload.get("price"))
         except (TypeError, ValueError):
             raise HTTPException(status_code=400, detail="Nilai harga pengiriman Biteship tidak valid.")
-    if delivery_id:
-        db.add(BiteshipWebhookEvent(
-            delivery_id=delivery_id,
-            event=event,
-            biteship_order_id=biteship_order_id,
-        ))
+    db.add(BiteshipWebhookEvent(
+        delivery_id=delivery_id,
+        event=event,
+        biteship_order_id=biteship_order_id,
+    ))
     db.commit()
     return {"status": "ok", "order_number": order.order_number}
 
