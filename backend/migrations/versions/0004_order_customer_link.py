@@ -13,18 +13,20 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("orders", sa.Column("customer_id", sa.Integer(), nullable=True))
-    op.create_foreign_key(
-        "fk_orders_customer_id_customers",
-        "orders",
-        "customers",
-        ["customer_id"],
-        ["id"],
-    )
-    op.create_index("ix_orders_customer_id", "orders", ["customer_id"], unique=False)
+    # Batch mode supports SQLite development databases as well as PostgreSQL.
+    with op.batch_alter_table("orders", recreate="auto") as batch_op:
+        batch_op.add_column(sa.Column("customer_id", sa.Integer(), nullable=True))
+        batch_op.create_foreign_key(
+            "fk_orders_customer_id_customers",
+            "customers",
+            ["customer_id"],
+            ["id"],
+        )
+        batch_op.create_index("ix_orders_customer_id", ["customer_id"], unique=False)
 
 
 def downgrade() -> None:
-    op.drop_index("ix_orders_customer_id", table_name="orders")
-    op.drop_constraint("fk_orders_customer_id_customers", "orders", type_="foreignkey")
-    op.drop_column("orders", "customer_id")
+    with op.batch_alter_table("orders", recreate="auto") as batch_op:
+        batch_op.drop_index("ix_orders_customer_id")
+        batch_op.drop_constraint("fk_orders_customer_id_customers", type_="foreignkey")
+        batch_op.drop_column("customer_id")
