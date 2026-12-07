@@ -903,3 +903,54 @@ def test_inventory_adjustment_updates_variant_and_aggregate_stock(client):
     refreshed = client.get(f"/api/products/{product['id']}").json()
     assert refreshed["stock"] == 7
     assert refreshed["variants"][0]["stock"] == 7
+
+
+def test_product_creation_and_editor_stock_changes_are_audited(client):
+    token = admin_token(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    created = client.post(
+        "/api/products",
+        headers=headers,
+        json={
+            "name": "Opening Stock Audit",
+            "category": "Gamis",
+            "price": 150000,
+            "stock": 0,
+            "variants": [
+                {"sku": "ZNB-OPEN-M-BLK", "size": "M", "color": "Hitam", "stock": 4, "is_active": True}
+            ],
+        },
+    )
+    assert created.status_code == 201
+    product = created.json()
+    history = client.get(
+        f"/api/admin/inventory/movements?product_id={product['id']}",
+        headers=headers,
+    ).json()["items"]
+    assert history[0]["movement_type"] == "opening"
+    assert history[0]["quantity_delta"] == 4
+    assert history[0]["stock_before"] == 0
+    assert history[0]["stock_after"] == 4
+
+    updated = client.put(
+        f"/api/products/{product['id']}",
+        headers=headers,
+        json={
+            "name": "Opening Stock Audit",
+            "category": "Gamis",
+            "price": 150000,
+            "stock": 0,
+            "variants": [
+                {"sku": "ZNB-OPEN-M-BLK", "size": "M", "color": "Hitam", "stock": 7, "is_active": True}
+            ],
+        },
+    )
+    assert updated.status_code == 200
+    history = client.get(
+        f"/api/admin/inventory/movements?product_id={product['id']}",
+        headers=headers,
+    ).json()["items"]
+    assert history[0]["movement_type"] == "restock"
+    assert history[0]["quantity_delta"] == 3
+    assert history[0]["stock_before"] == 4
+    assert history[0]["stock_after"] == 7
