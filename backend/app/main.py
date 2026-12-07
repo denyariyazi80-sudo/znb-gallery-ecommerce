@@ -2,6 +2,7 @@ import os
 from datetime import date, datetime, timedelta, timezone
 import secrets
 from typing import Generator
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -611,6 +612,10 @@ class CustomerTokenOutput(BaseModel):
     customer: CustomerOutput
 
 
+def jakarta_today() -> date:
+    return datetime.now(ZoneInfo('Asia/Jakarta')).date()
+
+
 def require_customer_auth_configuration() -> None:
     if not JWT_SECRET_KEY:
         raise HTTPException(status_code=503, detail="Autentikasi pelanggan belum dikonfigurasi di server.")
@@ -726,7 +731,7 @@ def list_games():
 
 @app.get("/api/games/me")
 def customer_game_status(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
-    today = date.today()
+    today = jakarta_today()
     completed = set(db.scalars(
         select(GameActivity.game_key).where(
             GameActivity.customer_id == customer.id,
@@ -777,7 +782,11 @@ def daily_quiz(payload: QuizAnswerInput, customer: Customer = Depends(get_curren
     db.add(GameActivity(customer_id=customer.id, game_key="daily_quiz", activity_date=today, points_awarded=points))
     if points:
         add_customer_points(db, customer, points, "Fashion quiz", today.isoformat())
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Kuis hari ini sudah dijawab.")
     return {"correct": correct, "points_awarded": points, "balance": customer.points, "message": "Benar! Kamu mendapat 10 poin." if correct else "Belum tepat. Coba lagi besok."}
 
 
