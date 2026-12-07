@@ -1105,15 +1105,16 @@ def admin_sales_report(
         daily_sales[day]["orders"] += 1
         daily_sales[day]["revenue"] += order.total
         order_items = list(order.items)
-        discount_remaining = order.discount_amount
+        discount_shares = [
+            (order.discount_amount * item.line_total) // order.subtotal if order.subtotal > 0 else 0
+            for item in order_items
+        ]
+        discount_remaining = max(0, order.discount_amount - sum(discount_shares))
         for index, item in enumerate(order_items):
-            if index == len(order_items) - 1:
-                discount_share = discount_remaining
-            elif order.subtotal > 0:
-                discount_share = (order.discount_amount * item.line_total) // order.subtotal
-            else:
-                discount_share = 0
-            discount_remaining -= discount_share
+            extra_discount = min(discount_remaining, item.line_total - discount_shares[index])
+            discount_shares[index] += extra_discount
+            discount_remaining -= extra_discount
+        for item, discount_share in zip(order_items, discount_shares):
             net_item_revenue = max(0, item.line_total - discount_share)
             row = top_products.setdefault(item.product_name, {"quantity": 0, "revenue": 0})
             row["quantity"] += item.quantity
