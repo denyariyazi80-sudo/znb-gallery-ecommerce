@@ -580,12 +580,27 @@ def create_order(
             reward_expiry = reward_redemption.expires_at
             if reward_expiry.tzinfo is None:
                 reward_expiry = reward_expiry.replace(tzinfo=timezone.utc)
-            if reward_expiry <= datetime.now(timezone.utc):
+            now_utc = datetime.now(timezone.utc)
+            if reward_expiry <= now_utc:
                 raise HTTPException(status_code=409, detail="Kode reward sudah kedaluwarsa.")
+            # Claim the redemption atomically so two concurrent checkouts cannot spend one code twice.
+            claim = db.execute(
+                update(RewardRedemption)
+                .where(
+                    RewardRedemption.id == reward_redemption.id,
+                    RewardRedemption.customer_id == customer.id,
+                    RewardRedemption.status == "active",
+                    RewardRedemption.expires_at > now_utc,
+                )
+                .values(status="applied")
+                .execution_options(synchronize_session=False)
+            )
+            if claim.rowcount != 1:
+                raise HTTPException(status_code=409, detail="Kode reward sudah digunakan atau kedaluwarsa.")
+            reward_redemption.status = "applied"
             discount_amount = min(reward_redemption.discount_value, subtotal)
         order_number = "ZNB-" + datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + secrets.token_hex(6).upper()
         if reward_redemption:
-            reward_redemption.status = "applied"
             reward_redemption.applied_order_number = order_number
 
         order = Order(
