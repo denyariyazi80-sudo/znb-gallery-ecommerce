@@ -688,6 +688,7 @@ def test_product_variants_have_independent_sku_stock_and_variant_price(client):
     assert order_response.status_code == 201
     order = order_response.json()
     assert order["items"][0]["unit_price"] == 275000
+    assert order["items"][0]["variant_id"] is not None
     assert order["subtotal"] == 550000
 
     updated = client.get(f"/api/products/{product['id']}").json()
@@ -731,3 +732,49 @@ def test_product_variant_checkout_rejects_unavailable_combination_and_low_stock(
     low_stock = checkout_payload(product_id, quantity=2)
     low_stock["items"] = [{"product_id": product_id, "quantity": 2, "size": "All Size", "color": "Mocca"}]
     assert client.post("/api/orders", json=low_stock).status_code == 409
+
+
+def test_pending_order_restock_uses_variant_id_after_variant_option_is_renamed(client):
+    _, admin_access_token = create_product(client)
+    headers = {"Authorization": f"Bearer {admin_access_token}"}
+    created = client.post(
+        "/api/products",
+        headers=headers,
+        json={
+            "name": "Setelan SKU Rename",
+            "category": "Setelan Muslimah",
+            "price": 300000,
+            "stock": 0,
+            "variants": [
+                {"sku": "ZNB-SET-001", "size": "M", "color": "Hitam", "stock": 4, "is_active": True}
+            ],
+        },
+    ).json()
+    payload = checkout_payload(created["id"], quantity=1)
+    payload["items"] = [{"product_id": created["id"], "quantity": 1, "size": "M", "color": "Hitam"}]
+    order = client.post("/api/orders", json=payload).json()
+
+    updated = client.put(
+        f"/api/products/{created['id']}",
+        headers=headers,
+        json={
+            "name": "Setelan SKU Rename",
+            "category": "Setelan Muslimah",
+            "price": 300000,
+            "stock": 3,
+            "variants": [
+                {"sku": "ZNB-SET-001", "size": "L", "color": "Mocca", "stock": 3, "is_active": True}
+            ],
+        },
+    )
+    assert updated.status_code == 200
+
+    cancelled = client.patch(
+        f"/api/admin/orders/{order['order_number']}/status?order_status=cancelled",
+        headers=headers,
+    )
+    assert cancelled.status_code == 200
+    product_after = client.get(f"/api/products/{created['id']}").json()
+    renamed_variant = product_after["variants"][0]
+    assert renamed_variant["stock"] == 4
+    assert product_after["stock"] == 4
