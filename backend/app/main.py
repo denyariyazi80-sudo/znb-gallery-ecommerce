@@ -94,6 +94,11 @@ class Order(Base):
     payment_session_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     order_status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
     shipping_courier: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    shipping_service: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    shipping_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    shipping_quote_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    destination_postal_code: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    biteship_order_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     tracking_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order", cascade="all, delete-orphan")
@@ -129,6 +134,8 @@ class OrderCreateInput(BaseModel):
     customer_notes: str | None = Field(default=None, max_length=1000)
     items: list[OrderItemInput] = Field(min_length=1, max_length=30)
     payment_method: str = Field(default="manual_transfer", pattern="^(manual_transfer|qris_manual|midtrans_snap|cod)$")
+    shipping_quote_id: str | None = Field(default=None, max_length=64)
+    destination_postal_code: str | None = Field(default=None, pattern=r"^\\d{5}$")
     idempotency_key: str | None = Field(default=None, min_length=16, max_length=100)
 
 
@@ -159,6 +166,11 @@ class OrderOutput(BaseModel):
     payment_status: str
     order_status: str
     shipping_courier: str | None
+    shipping_service: str | None
+    shipping_status: str | None
+    shipping_quote_id: str | None
+    destination_postal_code: str | None
+    biteship_order_id: str | None
     tracking_number: str | None
     created_at: datetime
     items: list[OrderItemOutput]
@@ -616,6 +628,25 @@ class GameActivity(Base):
     game_key: Mapped[str] = mapped_column(String(40), nullable=False)
     activity_date: Mapped[date] = mapped_column(nullable=False)
     points_awarded: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+
+class ShippingQuote(Base):
+    __tablename__ = "shipping_quotes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    destination_postal_code: Mapped[str] = mapped_column(String(10), nullable=False)
+    courier_company: Mapped[str] = mapped_column(String(60), nullable=False)
+    courier_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    courier_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    service_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    service_code: Mapped[str] = mapped_column(String(40), nullable=False)
+    price: Mapped[int] = mapped_column(Integer, nullable=False)
+    duration: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    available_for_cash_on_delivery: Mapped[bool] = mapped_column(default=False, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_by_order_number: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
