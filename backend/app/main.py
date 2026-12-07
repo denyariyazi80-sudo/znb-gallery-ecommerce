@@ -198,6 +198,7 @@ class CustomerOrderStatusOutput(BaseModel):
     shipping_service: str | None = None
     shipping_status: str | None = None
     destination_postal_code: str | None = None
+    actual_shipping_cost: int | None = None
     created_at: datetime
 
 
