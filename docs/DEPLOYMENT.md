@@ -8,10 +8,11 @@ This guide prepares the application for deployment. It does not deploy the servi
 2. Set the Vercel project Root Directory to `frontend`.
 3. Framework preset: Vite. Build command: `npm run build`. Output directory: `dist`.
 4. Add environment variable `VITE_API_BASE_URL` with the public HTTPS base URL of the deployed backend, without a trailing slash.
-5. Redeploy after changing environment variables.
+5. For manual payments, optionally configure `VITE_BANK_NAME`, `VITE_BANK_ACCOUNT_NUMBER`, `VITE_BANK_ACCOUNT_NAME`, and `VITE_QRIS_IMAGE_URL`. These are public customer-facing details, not secrets. Configure `VITE_STORE_WHATSAPP` using the international number format without `+` or punctuation.
+6. Redeploy after changing environment variables.
 6. Confirm the frontend requests the backend URL, not `localhost`.
 
-The `frontend/vercel.json` file provides the SPA fallback for client-side routes.
+The `frontend/vercel.json` file provides the SPA fallback for client-side routes. Never put Midtrans Server Key, Biteship API key, webhook secrets, JWT secrets, or database credentials in `VITE_*` variables.
 
 ## Backend container
 
