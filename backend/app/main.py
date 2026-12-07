@@ -227,10 +227,7 @@ def get_current_admin(token: str = Depends(oauth2_scheme)) -> str:
         raise credentials_error
 
 
-# create_all is a local-development convenience only. Production schema changes
-# must be applied explicitly with Alembic before starting the API.
-if os.getenv("AUTO_CREATE_TABLES", "true").lower() == "true":
-    Base.metadata.create_all(bind=engine)
+# Database tables are created after all model declarations below.
 
 app = FastAPI(
     title="ZNB Gallery API",
