@@ -72,8 +72,10 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi databa
 - Penukaran poin menghasilkan kode kupon unik yang dapat digunakan satu kali saat checkout; kupon dipulihkan jika pesanan dibatalkan.
 - Login admin berbasis JWT dan pengelolaan produk (tambah, edit, hapus).
 - Ringkasan inventori admin dengan total unit stok dan peringatan stok minimum per SKU.
+- Audit pergerakan stok untuk stok awal, penjualan, pembatalan pesanan, restock, dan koreksi manual.
 - Audit pergerakan stok untuk penjualan, pembatalan pesanan, restock, dan penyesuaian; riwayat dapat difilter per produk/SKU dan perubahan stok admin dilindungi idempotency key.
 - Dashboard pesanan, status pembayaran, status pesanan, ekspedisi, nomor resi, dan ongkos kirim.
+- Laporan penjualan admin: pendapatan lunas, pendapatan produk, ongkir, diskon, rata-rata nilai pesanan, metode pembayaran, tren harian, dan produk terlaris.
 - Biteship Rates API untuk cek ongkir berdasarkan kode pos, pemilihan layanan, dan filter kurir COD.
 - Booking pengiriman Biteship dari dashboard admin serta webhook status, waybill, dan penyesuaian ongkir dengan header secret dan deduplikasi delivery ID.
 - Pengembalian stok ketika pesanan yang memenuhi syarat dibatalkan.
