@@ -810,11 +810,12 @@ def adjust_inventory(
         new_stock = variant.stock + payload.quantity_delta
         if new_stock < 0:
             raise HTTPException(status_code=409, detail="Penyesuaian akan membuat stok SKU menjadi negatif.")
-        if product.stock + payload.quantity_delta < 0:
+        if variant.is_active and product.stock + payload.quantity_delta < 0:
             raise HTTPException(status_code=409, detail="Penyesuaian akan membuat stok agregat produk menjadi negatif.")
         before = variant.stock
         variant.stock = new_stock
-        product.stock += payload.quantity_delta
+        if variant.is_active:
+            product.stock += payload.quantity_delta
         movement = InventoryMovement(
             product_id=product.id, variant_id=variant.id, movement_type="restock" if payload.quantity_delta > 0 else "adjustment",
             quantity_delta=payload.quantity_delta, stock_before=before, stock_after=new_stock,
