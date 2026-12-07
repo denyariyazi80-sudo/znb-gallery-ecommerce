@@ -34,6 +34,14 @@ ADMIN_PASSWORD_HASH = os.getenv("ADMIN_PASSWORD_HASH", "")
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "")
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "60"))
+AUTO_CREATE_TABLES = os.getenv("AUTO_CREATE_TABLES", "true").lower() == "true"
+if APP_ENV == "production":
+    if AUTO_CREATE_TABLES:
+        raise RuntimeError("AUTO_CREATE_TABLES wajib false di production; jalankan Alembic sebagai release job.")
+    if not ADMIN_USERNAME or not ADMIN_PASSWORD_HASH:
+        raise RuntimeError("ADMIN_USERNAME dan ADMIN_PASSWORD_HASH wajib dikonfigurasi di production.")
+    if len(JWT_SECRET_KEY) < 32:
+        raise RuntimeError("JWT_SECRET_KEY production wajib memiliki minimal 32 karakter acak.")
 password_hash = PasswordHash.recommended()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/customers/login", auto_error=False)
@@ -340,9 +348,12 @@ app = FastAPI(
 )
 
 allowed_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+cors_origin_list = [origin.strip() for origin in allowed_origins.split(",") if origin.strip()]
+if APP_ENV == "production" and (not cors_origin_list or "*" in cors_origin_list):
+    raise RuntimeError("CORS_ORIGINS production wajib berisi origin frontend HTTPS yang spesifik.")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[origin.strip() for origin in allowed_origins.split(",") if origin.strip()],
+    allow_origins=cors_origin_list,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
@@ -1246,7 +1257,7 @@ class ShippingQuote(Base):
 
 # Re-run local create_all after customer and game models have been registered.
 # Production continues to use explicit Alembic migrations.
-if os.getenv("AUTO_CREATE_TABLES", "true").lower() == "true":
+if AUTO_CREATE_TABLES:
     Base.metadata.create_all(bind=engine)
 
 
