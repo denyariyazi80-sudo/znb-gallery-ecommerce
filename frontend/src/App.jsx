@@ -290,7 +290,8 @@ export default function App() {
             <p>Metode pembayaran: <strong>{trackingResult.payment_method === 'cod' ? 'COD' : trackingResult.payment_method === 'midtrans_snap' ? 'Midtrans online' : trackingResult.payment_method === 'qris_manual' ? 'QRIS manual' : 'Transfer bank manual'}</strong></p>
             <p>Subtotal: <strong>{money(trackingResult.subtotal)}</strong></p>
             {trackingResult.discount_amount > 0 && <p>Diskon reward: <strong>-{money(trackingResult.discount_amount)}</strong></p>}
-            <p>Ongkos kirim: <strong>{money(trackingResult.shipping_cost)}</strong></p>
+            <p>Ongkos kirim saat checkout: <strong>{money(trackingResult.shipping_cost)}</strong></p>
+            {trackingResult.actual_shipping_cost != null && <p>Ongkos kirim aktual kurir: <strong>{money(trackingResult.actual_shipping_cost)}</strong></p>
             <p>Total: <strong>{money(trackingResult.total)}</strong></p>
             <p>Ekspedisi: <strong>{trackingResult.shipping_courier || 'Belum ditentukan'} {trackingResult.shipping_service || ''}</strong></p>
             <p>Status pengiriman: <strong>{trackingResult.shipping_status || 'Menunggu diproses'}</strong></p>
