@@ -13,7 +13,7 @@ const toPayload = (form) => {
     if (price && !/^\d+$/.test(price)) throw new Error('Harga varian pada baris ' + (index + 1) + ' harus berupa angka.');
     return { sku: sku || null, size, color, stock: Number(stock), price_override: price ? Number(price) : null, is_active: true };
   });
-  return { ...form, variantLines: undefined, variants, price: Number(form.price), stock: Number(form.stock || 0), image_url: form.image_url || null };
+  return { ...form, variantLines: undefined, variants: variants.length ? variants : null, price: Number(form.price), stock: Number(form.stock || 0), image_url: form.image_url || null };
 };
 
 export default function AdminDashboard() {
