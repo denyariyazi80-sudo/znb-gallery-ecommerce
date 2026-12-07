@@ -31,6 +31,7 @@ export default function GameCenter({ token, onLogin }) {
     try { const response = await fetch(API_BASE + '/api/customers/me/rewards', { headers: { Authorization: 'Bearer ' + token } }); const data = await response.json().catch(() => []); if (response.ok) setMyRewards(data); } catch { /* Keep the current reward list visible. */ }
   };
   useEffect(() => { loadRewards(); if (token) { refresh(); loadMyRewards(); } else setLoading(false); }, [token]);
+  useEffect(() => { setQuizAnswer(''); }, [status.quiz?.id]);
 
   const play = async (key, endpoint, payload = {}) => {
     setBusy(key); setMessage('');
