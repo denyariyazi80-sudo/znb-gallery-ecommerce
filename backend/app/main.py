@@ -876,7 +876,21 @@ def create_product(
         for variant_data in payload.variants:
             variant = ProductVariant(product_id=product.id, sku=(variant_data.sku or "").strip() or "ZNB-" + secrets.token_hex(5).upper(), **variant_data.model_dump(exclude={"sku"}))
             db.add(variant)
-        product.stock = sum(v.stock for v in payload.variants)
+            if variant_data.stock:
+                db.add(InventoryMovement(
+                    product_id=product.id, variant=variant, movement_type="opening",
+                    quantity_delta=variant_data.stock, stock_before=0, stock_after=variant_data.stock,
+                    reference_type="product", reference_id=str(product.id),
+                    notes="Stok awal saat produk dibuat", created_by=current_admin,
+                ))
+        product.stock = sum(v.stock for v in payload.variants if v.is_active)
+    elif product.stock:
+        db.add(InventoryMovement(
+            product_id=product.id, movement_type="opening",
+            quantity_delta=product.stock, stock_before=0, stock_after=product.stock,
+            reference_type="product", reference_id=str(product.id),
+            notes="Stok awal saat produk dibuat", created_by=current_admin,
+        ))
     db.commit()
     db.refresh(product)
     return product
@@ -900,10 +914,13 @@ def update_product(
     product = db.get(Product, product_id)
     if not product:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
+    existing_variants = list(product.variants)
+    original_product_stock = product.stock
+    original_variant_stock = {variant.id: variant.stock for variant in existing_variants}
     for key, value in payload.model_dump(exclude={"variants"}).items():
         setattr(product, key, value)
+
     if payload.variants is not None:
-        existing_variants = list(product.variants)
         existing_by_key = {(v.size.casefold(), v.color.casefold()): v for v in existing_variants}
         existing_by_sku = {v.sku: v for v in existing_variants}
         incoming_keys = set()
@@ -925,14 +942,24 @@ def update_product(
                 if duplicate_sku and (variant is None or duplicate_sku.id != variant.id):
                     raise HTTPException(status_code=409, detail=f"SKU {sku_value} sudah digunakan produk lain.")
             if variant:
+                before = variant.stock
                 variant.sku = sku_value or variant.sku
                 variant.size = variant_data.size
                 variant.color = variant_data.color
                 variant.stock = variant_data.stock
                 variant.price_override = variant_data.price_override
                 variant.is_active = variant_data.is_active
+                delta = variant_data.stock - before
+                if delta:
+                    db.add(InventoryMovement(
+                        product_id=product.id, variant=variant,
+                        movement_type="restock" if delta > 0 else "adjustment",
+                        quantity_delta=delta, stock_before=before, stock_after=variant_data.stock,
+                        reference_type="product_edit", reference_id=str(product.id),
+                        notes="Perubahan stok melalui formulir produk", created_by=current_admin,
+                    ))
             else:
-                db.add(ProductVariant(
+                new_variant = ProductVariant(
                     product_id=product.id,
                     sku=sku_value or "ZNB-" + secrets.token_hex(5).upper(),
                     size=variant_data.size,
@@ -940,15 +967,33 @@ def update_product(
                     stock=variant_data.stock,
                     price_override=variant_data.price_override,
                     is_active=variant_data.is_active,
-                ))
+                )
+                db.add(new_variant)
+                if variant_data.stock:
+                    db.add(InventoryMovement(
+                        product_id=product.id, variant=new_variant, movement_type="opening",
+                        quantity_delta=variant_data.stock, stock_before=0, stock_after=variant_data.stock,
+                        reference_type="product_edit", reference_id=str(product.id),
+                        notes="SKU baru ditambahkan melalui formulir produk", created_by=current_admin,
+                    ))
         for variant in existing_variants:
             if (variant.size.casefold(), variant.color.casefold()) not in incoming_keys:
                 variant.is_active = False
         product.stock = sum(v.stock for v in payload.variants if v.is_active)
+    elif any(variant.is_active for variant in existing_variants):
+        # Aggregate stock is derived from active SKUs and must not be edited independently.
+        product.stock = sum(variant.stock for variant in existing_variants if variant.is_active)
+    elif product.stock != original_product_stock:
+        delta = product.stock - original_product_stock
+        db.add(InventoryMovement(
+            product_id=product.id, movement_type="restock" if delta > 0 else "adjustment",
+            quantity_delta=delta, stock_before=original_product_stock, stock_after=product.stock,
+            reference_type="product_edit", reference_id=str(product.id),
+            notes="Perubahan stok melalui formulir produk", created_by=current_admin,
+        ))
     db.commit()
     db.refresh(product)
     return product
-
 
 @app.delete("/api/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_product(
