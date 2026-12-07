@@ -1,7 +1,13 @@
 import os
+import base64
+import hashlib
+import hmac
+from decimal import Decimal, InvalidOperation
 from datetime import date, datetime, timedelta, timezone
 import secrets
-from typing import Generator
+from typing import Any, Generator
+
+import httpx
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
@@ -83,6 +89,9 @@ class Order(Base):
     total: Mapped[int] = mapped_column(Integer, nullable=False)
     payment_method: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
     payment_status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
+    payment_token: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    payment_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    payment_session_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     order_status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
     shipping_courier: Mapped[str | None] = mapped_column(String(60), nullable=True)
     tracking_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -119,7 +128,7 @@ class OrderCreateInput(BaseModel):
     shipping_address: str = Field(min_length=10, max_length=2000)
     customer_notes: str | None = Field(default=None, max_length=1000)
     items: list[OrderItemInput] = Field(min_length=1, max_length=30)
-    payment_method: str = Field(default="manual_transfer", pattern="^(manual_transfer|qris_manual|cod)$")
+    payment_method: str = Field(default="manual_transfer", pattern="^(manual_transfer|qris_manual|midtrans_snap|cod)$")
     idempotency_key: str | None = Field(default=None, min_length=16, max_length=100)
 
 
@@ -860,3 +869,163 @@ def lucky_spin(customer: Customer = Depends(get_current_customer), db: Session =
         db.rollback()
         raise HTTPException(status_code=409, detail="Lucky Spin hari ini sudah digunakan.")
     return {"points_awarded": reward, "balance": customer.points, "message": f"Kamu mendapat {reward} poin."}
+
+
+class PaymentSessionInput(BaseModel):
+    phone: str = Field(min_length=8, max_length=30)
+
+
+class PaymentSessionOutput(BaseModel):
+    order_number: str
+    token: str
+    redirect_url: str
+    expires_at: datetime | None = None
+
+
+@app.post("/api/payments/midtrans/{order_number}/snap", response_model=PaymentSessionOutput)
+def create_midtrans_snap_session(
+    order_number: str,
+    payload: PaymentSessionInput,
+    db: Session = Depends(get_db),
+    customer = Depends(get_optional_customer),
+):
+    server_key = os.getenv("MIDTRANS_SERVER_KEY", "").strip()
+    if not server_key:
+        raise HTTPException(status_code=503, detail="Midtrans belum dikonfigurasi. Server key belum tersedia.")
+    order = db.scalar(select(Order).where(Order.order_number == order_number))
+    if not order:
+        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
+    if order.payment_method != "midtrans_snap":
+        raise HTTPException(status_code=409, detail="Pesanan ini tidak menggunakan pembayaran online Midtrans.")
+    if order.order_status == "cancelled" or order.payment_status in {"paid", "refunded"}:
+        raise HTTPException(status_code=409, detail="Pesanan tidak tersedia untuk pembayaran.")
+    if order.customer_id is not None:
+        if not customer or customer.id != order.customer_id:
+            raise HTTPException(status_code=403, detail="Akun ini tidak memiliki akses ke pesanan tersebut.")
+    elif order.customer_phone.strip() != payload.phone.strip():
+        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan. Periksa nomor WhatsApp.")
+
+    now = datetime.now(timezone.utc)
+    if order.payment_token and order.payment_url and order.payment_session_created_at:
+        created_at = order.payment_session_created_at
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        if now - created_at < timedelta(hours=23):
+            return PaymentSessionOutput(
+                order_number=order.order_number,
+                token=order.payment_token,
+                redirect_url=order.payment_url,
+            )
+
+    is_production = os.getenv("MIDTRANS_IS_PRODUCTION", "false").lower() == "true"
+    endpoint = (
+        "https://app.midtrans.com/snap/v1/transactions"
+        if is_production
+        else "https://app.sandbox.midtrans.com/snap/v1/transactions"
+    )
+    auth = base64.b64encode(f"{server_key}:".encode("utf-8")).decode("ascii")
+    request_body: dict[str, Any] = {
+        "transaction_details": {
+            "order_id": order.order_number,
+            "gross_amount": int(order.total),
+        },
+        "customer_details": {
+            "first_name": order.customer_name,
+            "email": order.customer_email or "",
+            "phone": order.customer_phone,
+        },
+        "expiry": {"unit": "hour", "duration": 24},
+    }
+    finish_url = os.getenv("MIDTRANS_FINISH_URL", "").strip()
+    if finish_url:
+        request_body["callbacks"] = {"finish": finish_url}
+
+    try:
+        response = httpx.post(
+            endpoint,
+            json=request_body,
+            headers={
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "Authorization": f"Basic {auth}",
+            },
+            timeout=20.0,
+        )
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Tidak dapat menghubungi layanan pembayaran Midtrans.")
+    if response.status_code not in (200, 201):
+        try:
+            provider_error = response.json()
+            detail = provider_error.get("error_messages", ["Midtrans menolak pembuatan transaksi."])
+            if isinstance(detail, list):
+                detail = "; ".join(str(item) for item in detail)
+        except ValueError:
+            detail = "Midtrans menolak pembuatan transaksi."
+        raise HTTPException(status_code=502, detail=str(detail)[:500])
+
+    result = response.json()
+    token = result.get("token")
+    redirect_url = result.get("redirect_url")
+    if not token or not redirect_url:
+        raise HTTPException(status_code=502, detail="Respons Midtrans tidak memuat token dan URL pembayaran.")
+    order.payment_token = token
+    order.payment_url = redirect_url
+    order.payment_session_created_at = now
+    db.commit()
+    return PaymentSessionOutput(
+        order_number=order.order_number,
+        token=token,
+        redirect_url=redirect_url,
+    )
+
+
+@app.post("/api/payments/midtrans/notification")
+def midtrans_payment_notification(payload: dict[str, Any], db: Session = Depends(get_db)):
+    server_key = os.getenv("MIDTRANS_SERVER_KEY", "").strip()
+    if not server_key:
+        raise HTTPException(status_code=503, detail="Midtrans notification belum dikonfigurasi.")
+    order_id = str(payload.get("order_id", ""))
+    status_code = str(payload.get("status_code", ""))
+    gross_amount = str(payload.get("gross_amount", ""))
+    signature = str(payload.get("signature_key", ""))
+    if not all((order_id, status_code, gross_amount, signature)):
+        raise HTTPException(status_code=400, detail="Payload notifikasi Midtrans tidak lengkap.")
+    signature_source = f"{order_id}{status_code}{gross_amount}{server_key}".encode("utf-8")
+    expected_signature = hashlib.sha512(signature_source).hexdigest()
+    if not hmac.compare_digest(expected_signature, signature.lower()):
+        raise HTTPException(status_code=403, detail="Signature notifikasi Midtrans tidak valid.")
+
+    order = db.scalar(select(Order).where(Order.order_number == order_id))
+    if not order:
+        raise HTTPException(status_code=404, detail="Pesanan untuk notifikasi pembayaran tidak ditemukan.")
+    try:
+        notified_amount = Decimal(gross_amount)
+    except InvalidOperation:
+        raise HTTPException(status_code=400, detail="Nilai pembayaran tidak valid.")
+    if notified_amount != Decimal(order.total):
+        raise HTTPException(status_code=409, detail="Nilai pembayaran tidak cocok dengan total pesanan.")
+
+    transaction_status = str(payload.get("transaction_status", "")).lower()
+    fraud_status = str(payload.get("fraud_status", "")).lower()
+    next_status = None
+    if transaction_status == "settlement" or (transaction_status == "capture" and fraud_status == "accept"):
+        next_status = "paid"
+    elif transaction_status in {"expire", "cancel", "deny"}:
+        next_status = "failed"
+    elif transaction_status in {"refund", "partial_refund"}:
+        next_status = "refunded"
+
+    if next_status == "paid":
+        if order.payment_status not in {"paid", "refunded"}:
+            order.payment_status = "paid"
+            if order.order_status == "pending":
+                order.order_status = "processing"
+    elif next_status == "failed":
+        if order.payment_status == "pending":
+            order.payment_status = "failed"
+    elif next_status == "refunded":
+        if order.payment_status == "paid":
+            order.payment_status = "refunded"
+
+    db.commit()
+    return {"status": "ok", "order_number": order.order_number, "payment_status": order.payment_status}
