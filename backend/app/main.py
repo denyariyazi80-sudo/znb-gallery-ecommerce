@@ -187,6 +187,8 @@ class CustomerOrderStatusOutput(BaseModel):
     payment_status: str
     payment_method: str
     subtotal: int
+    discount_amount: int = 0
+    reward_code: str | None = None
     shipping_cost: int
     total: int
     shipping_courier: str | None
