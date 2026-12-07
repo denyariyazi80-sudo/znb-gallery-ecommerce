@@ -10,8 +10,13 @@ Website e-commerce fashion ZNB Gallery dengan frontend React/Vite dan backend Fa
 - `docs/ADMIN_AUTHENTICATION.md`: konfigurasi akun admin.
 - `docs/ORDER_MANAGEMENT.md`: alur transaksi dan endpoint pesanan.
 - `docs/DATABASE_OPERATIONS.md`: migrasi, database persisten, dan backup.
+- `docs/DEPLOYMENT.md`: panduan Vercel, container backend, environment secrets, migrasi, dan checklist go-live.
 - `docs/PAYMENT_SHIPPING_INTEGRATION.md`: rancangan integrasi payment gateway, ekspedisi, dan COD.
 - `backend/migrations/`: versi skema database Alembic.
+
+## Deployment
+
+Lihat `docs/DEPLOYMENT.md` untuk konfigurasi Vercel frontend, Docker backend, PostgreSQL persisten, environment secrets, dan checklist aktivasi provider. Deployment produksi belum dilakukan dari repository ini.
 
 ## Menjalankan backend secara lokal
 
