@@ -93,7 +93,7 @@ class InventoryMovement(Base):
 class InventoryAdjustmentInput(BaseModel):
     product_id: int = Field(gt=0)
     variant_id: int | None = Field(default=None, gt=0)
-    quantity_delta: int = Field(ne=0, ge=-100000, le=100000)
+    quantity_delta: int = Field(ge=-100000, le=100000)
     reason: str = Field(min_length=3, max_length=500)
     idempotency_key: str = Field(min_length=16, max_length=120)
 
@@ -797,6 +797,8 @@ def adjust_inventory(
     db: Session = Depends(get_db),
     current_admin: str = Depends(get_current_admin),
 ):
+    if payload.quantity_delta == 0:
+        raise HTTPException(status_code=422, detail="Perubahan stok tidak boleh nol.")
     existing = db.scalar(select(InventoryMovement).where(InventoryMovement.idempotency_key == payload.idempotency_key))
     if existing:
         return {**inventory_movement_to_dict(existing), "duplicate": True}
