@@ -58,6 +58,7 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi databa
 ## Fitur yang sudah ada pada branch pengembangan
 
 - Katalog produk publik, pencarian, kategori, dan halaman detail.
+- Varian produk berbasis SKU untuk kombinasi ukuran/warna, stok terpisah per varian, harga khusus varian, dan reservasi stok atomik saat checkout.
 - Keranjang dengan pilihan ukuran/warna.
 - Checkout yang menyimpan pesanan ke backend dan memvalidasi harga/stok di server.
 - Metode COD, transfer manual, QRIS manual, dan Midtrans Snap untuk pembayaran online (QRIS/VA/e-wallet yang aktif di akun merchant).
@@ -87,7 +88,7 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi databa
 - Integrasi source code Midtrans Snap sudah tersedia. Pembayaran online belum live sampai `MIDTRANS_SERVER_KEY`, mode sandbox/production, metode pembayaran merchant, dan URL webhook/redirect dikonfigurasi serta diuji.
 - Integrasi source code Biteship untuk rate quotes, booking order, COD service filter, dan webhook tracking sudah tersedia. Aktivasi Order API dan pengujian sandbox/live dengan akun ZNB Gallery masih diperlukan.
 - Cetak label/airway bill otomatis belum ditambahkan; admin dapat menggunakan data order dan waybill dari Biteship.
-- Migrasi Alembic sampai `0008_biteship_webhook_events` mencakup akun pelanggan, transaksi poin, aktivitas game, relasi pesanan, dan sesi pembayaran. Migrasi database produksi tetap harus diuji dan dijalankan secara terkontrol; backup dan uji pemulihan wajib dilakukan.
+- Migrasi Alembic sampai `0009_product_variants` mencakup akun pelanggan, transaksi poin, aktivitas game, relasi pesanan, dan sesi pembayaran. Migrasi database produksi tetap harus diuji dan dijalankan secara terkontrol; backup dan uji pemulihan wajib dilakukan.
 - Token admin saat ini disimpan di localStorage; untuk produksi, pertimbangkan sesi cookie HttpOnly/Secure/SameSite dan mitigasi XSS.
 - SQLite hanya untuk pengembangan. Backend sudah menyiapkan driver PostgreSQL; produksi tetap memerlukan database persisten terkelola, backup otomatis, dan uji pemulihan.
 - Nomor WhatsApp resmi, rekening, akun QRIS, kredensial payment gateway, serta akun ekspedisi milik ZNB Gallery harus dikonfigurasi oleh pemilik toko; jangan menaruh secret di source code.
