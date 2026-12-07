@@ -739,6 +739,20 @@ def customer_me(customer: Customer = Depends(get_current_customer)):
     return customer
 
 
+@app.get("/api/customers/me/orders", response_model=list[OrderOutput])
+def customer_order_history(
+    customer: Customer = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+):
+    return list(
+        db.scalars(
+            select(Order)
+            .where(Order.customer_id == customer.id)
+            .order_by(Order.created_at.desc())
+        ).all()
+    )
+
+
 @app.get("/api/customers/me/points")
 def customer_points(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
     transactions = db.scalars(
