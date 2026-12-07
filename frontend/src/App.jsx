@@ -194,7 +194,7 @@ export default function App() {
             <h2>Pesanan berhasil dibuat</h2>
             <p>Nomor pesanan: <strong>{completedOrder.order_number}</strong></p>
             <p>Total: <strong>{money(completedOrder.total)}</strong></p>
-            <p>Metode pembayaran: <strong>{completedOrder.payment_method === 'cod' ? 'Bayar di tempat (COD)' : 'Menunggu konfirmasi'}</strong></p>
+            <p>Metode pembayaran: <strong>{completedOrder.payment_method === 'cod' ? 'Bayar di tempat (COD)' : completedOrder.payment_method === 'midtrans_snap' ? 'Midtrans online' : completedOrder.payment_method === 'qris_manual' ? 'QRIS manual' : 'Transfer bank manual'}</strong></p>
             <p>Status: Menunggu konfirmasi toko. Tim ZNB Gallery akan menghubungi melalui WhatsApp.</p>
             <button className="dark-cta" onClick={() => { setCompletedOrder(null); setCustomer({ name: '', phone: '', email: '', address: '', postalCode: '', notes: '' }); navigate('koleksi'); }}>LANJUT BELANJA <ArrowRight size={16} /></button>
           </div> : cart.length === 0 ? <div className="empty-cart"><h2>Keranjang masih kosong</h2><button className="dark-cta" onClick={() => navigate('koleksi')}>MULAI BELANJA</button></div> : <div className="checkout-layout">
@@ -281,11 +281,12 @@ export default function App() {
             <h2>{trackingResult.order_number}</h2>
             <p>Status pesanan: <strong>{trackingResult.order_status}</strong></p>
             <p>Status pembayaran: <strong>{trackingResult.payment_status}</strong></p>
-            <p>Metode pembayaran: <strong>{trackingResult.payment_method === 'cod' ? 'COD' : trackingResult.payment_method === 'qris_manual' ? 'QRIS' : 'Transfer bank'}</strong></p>
+            <p>Metode pembayaran: <strong>{trackingResult.payment_method === 'cod' ? 'COD' : trackingResult.payment_method === 'midtrans_snap' ? 'Midtrans online' : trackingResult.payment_method === 'qris_manual' ? 'QRIS manual' : 'Transfer bank manual'}</strong></p>
             <p>Subtotal: <strong>{money(trackingResult.subtotal)}</strong></p>
             <p>Ongkos kirim: <strong>{money(trackingResult.shipping_cost)}</strong></p>
             <p>Total: <strong>{money(trackingResult.total)}</strong></p>
-            <p>Ekspedisi: <strong>{trackingResult.shipping_courier || 'Belum ditentukan'}</strong></p>
+            <p>Ekspedisi: <strong>{trackingResult.shipping_courier || 'Belum ditentukan'} {trackingResult.shipping_service || ''}</strong></p>
+            <p>Status pengiriman: <strong>{trackingResult.shipping_status || 'Menunggu diproses'}</strong></p>
             <p>Nomor resi: <strong>{trackingResult.tracking_number || 'Belum tersedia'}</strong></p>
           </div>}
         </section>}
