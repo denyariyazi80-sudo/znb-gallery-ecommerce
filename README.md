@@ -5,7 +5,7 @@ Website e-commerce fashion ZNB Gallery dengan frontend React/Vite dan backend Fa
 ## Struktur proyek
 
 - `frontend/`: website pelanggan dan dashboard admin.
-- `backend/app/main.py`: REST API, autentikasi admin, katalog, checkout, order, pembayaran manual, dan pengiriman.
+- `backend/app/main.py`: REST API, autentikasi admin/pelanggan, katalog, checkout, order, Midtrans Snap, dan pengiriman.
 - `backend/tests/`: pengujian otomatis backend.
 - `docs/ADMIN_AUTHENTICATION.md`: konfigurasi akun admin.
 - `docs/ORDER_MANAGEMENT.md`: alur transaksi dan endpoint pesanan.
@@ -60,8 +60,10 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi databa
 - Katalog produk publik, pencarian, kategori, dan halaman detail.
 - Keranjang dengan pilihan ukuran/warna.
 - Checkout yang menyimpan pesanan ke backend dan memvalidasi harga/stok di server.
-- Metode COD, transfer manual, dan QRIS manual.
+- Metode COD, transfer manual, QRIS manual, dan Midtrans Snap untuk pembayaran online (QRIS/VA/e-wallet yang aktif di akun merchant).
 - Nomor pesanan dan halaman pelacakan dengan verifikasi nomor WhatsApp.
+- Riwayat pesanan untuk pelanggan yang login; checkout guest tetap didukung.
+- Midtrans Snap payment session, penyimpanan URL pembayaran, dan webhook dengan verifikasi signature serta validasi nominal.
 - Registrasi dan login pelanggan berbasis username/password dengan password hash dan JWT.
 - Profil pelanggan dan saldo serta riwayat poin loyalitas.
 - Game Center: daily check-in, fashion quiz, dan lucky spin dengan batas satu kali per game per hari yang divalidasi server.
@@ -74,14 +76,14 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi databa
 - Registrasi pelanggan membutuhkan `JWT_SECRET_KEY` yang kuat di environment backend; gunakan secret yang sama untuk proses autentikasi admin dan pelanggan.
 - Username pelanggan unik dan dinormalisasi menjadi huruf kecil. Password minimal 8 karakter dan disimpan sebagai hash Argon2.
 - Poin game saat ini merupakan poin internal; belum dapat ditukar menjadi diskon atau hadiah sebelum aturan reward ditetapkan.
-- Checkout masih dapat dilakukan sebagai guest. Pengaitan order dengan akun pelanggan dan buku alamat tersimpan akan menjadi tahap pengembangan berikutnya.
+- Checkout dapat dilakukan sebagai guest maupun pelanggan login; pesanan pelanggan login dihubungkan ke akun dan ditampilkan di riwayat.
 
 ## Batasan sebelum produksi
 
-- Payment gateway belum diintegrasikan. Transfer dan QRIS masih perlu diverifikasi manual oleh toko; status paid hanya boleh dicatat setelah dana benar-benar diterima.
+- Integrasi source code Midtrans Snap sudah tersedia. Pembayaran online belum live sampai `MIDTRANS_SERVER_KEY`, mode sandbox/production, metode pembayaran merchant, dan URL webhook/redirect dikonfigurasi serta diuji.
 - Belum ada API kurir untuk cek ongkir, booking pickup, cetak label, atau tracking otomatis. Nama kurir, resi, dan ongkir saat ini dimasukkan admin.
 - COD belum terhubung ke layanan COD ekspedisi.
-- Migrasi Alembic sampai `0003_customer_game_center` mencakup akun pelanggan, transaksi poin, dan aktivitas game. Migrasi database produksi tetap harus diuji dan dijalankan secara terkontrol; backup dan uji pemulihan wajib dilakukan.
+- Migrasi Alembic sampai `0005_midtrans_snap` mencakup akun pelanggan, transaksi poin, aktivitas game, relasi pesanan, dan sesi pembayaran. Migrasi database produksi tetap harus diuji dan dijalankan secara terkontrol; backup dan uji pemulihan wajib dilakukan.
 - Token admin saat ini disimpan di localStorage; untuk produksi, pertimbangkan sesi cookie HttpOnly/Secure/SameSite dan mitigasi XSS.
 - SQLite hanya untuk pengembangan. Backend sudah menyiapkan driver PostgreSQL; produksi tetap memerlukan database persisten terkelola, backup otomatis, dan uji pemulihan.
 - Nomor WhatsApp resmi, rekening, akun QRIS, kredensial payment gateway, serta akun ekspedisi milik ZNB Gallery harus dikonfigurasi oleh pemilik toko; jangan menaruh secret di source code.
