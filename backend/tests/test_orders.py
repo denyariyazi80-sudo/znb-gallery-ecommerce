@@ -805,3 +805,101 @@ def test_admin_inventory_reports_low_stock_by_sku(client):
     assert data["total_stock_units"] == 16
     low_product = next(item for item in data["low_stock_products"] if item["name"] == "Inventory Alert Test")
     assert low_product["low_stock_variants"][0]["sku"] == "ZNB-INV-LOW"
+
+
+
+def test_inventory_ledger_tracks_sale_cancellation_and_admin_adjustment(client):
+    product, token = create_product(client, stock=6)
+    headers = {"Authorization": f"Bearer {token}"}
+    payload = checkout_payload(product["id"], quantity=2)
+    payload["idempotency_key"] = "inventory-ledger-checkout-0001"
+    order_response = client.post("/api/orders", json=payload)
+    assert order_response.status_code == 201
+    order = order_response.json()
+
+    sale_rows = client.get(
+        "/api/admin/inventory/movements?product_id=" + str(product["id"]),
+        headers=headers,
+    )
+    assert sale_rows.status_code == 200
+    sale = sale_rows.json()["items"][0]
+    assert sale["movement_type"] == "sale"
+    assert sale["quantity_delta"] == -2
+    assert sale["stock_before"] == 6
+    assert sale["stock_after"] == 4
+    assert sale["reference_id"] == order["order_number"]
+
+    cancelled = client.patch(
+        f"/api/admin/orders/{order['order_number']}/status?order_status=cancelled",
+        headers=headers,
+    )
+    assert cancelled.status_code == 200
+    movements = client.get(
+        "/api/admin/inventory/movements?product_id=" + str(product["id"]),
+        headers=headers,
+    ).json()["items"]
+    assert movements[0]["movement_type"] == "cancellation_return"
+    assert movements[0]["quantity_delta"] == 2
+    assert movements[0]["stock_before"] == 4
+    assert movements[0]["stock_after"] == 6
+
+    adjustment_payload = {
+        "product_id": product["id"],
+        "quantity_delta": 3,
+        "reason": "Stok masuk dari pemasok",
+        "idempotency_key": "inventory-restock-idempotency-001",
+    }
+    first = client.post("/api/admin/inventory/adjustments", headers=headers, json=adjustment_payload)
+    retry = client.post("/api/admin/inventory/adjustments", headers=headers, json=adjustment_payload)
+    assert first.status_code == 201
+    assert retry.status_code == 201
+    assert retry.json()["duplicate"] is True
+    assert client.get(f"/api/products/{product['id']}").json()["stock"] == 9
+
+    rejected = client.post(
+        "/api/admin/inventory/adjustments",
+        headers=headers,
+        json={
+            "product_id": product["id"],
+            "quantity_delta": -99,
+            "reason": "Tidak boleh membuat stok negatif",
+            "idempotency_key": "inventory-negative-adjustment-001",
+        },
+    )
+    assert rejected.status_code == 409
+
+
+def test_inventory_adjustment_updates_variant_and_aggregate_stock(client):
+    _, token = create_product(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    created = client.post(
+        "/api/products",
+        headers=headers,
+        json={
+            "name": "SKU Adjustment Test",
+            "category": "Gamis",
+            "price": 100000,
+            "stock": 0,
+            "variants": [
+                {"sku": "ZNB-ADJ-M-BLK", "size": "M", "color": "Hitam", "stock": 2, "is_active": True}
+            ],
+        },
+    )
+    assert created.status_code == 201
+    product = created.json()
+    variant = product["variants"][0]
+    response = client.post(
+        "/api/admin/inventory/adjustments",
+        headers=headers,
+        json={
+            "product_id": product["id"],
+            "variant_id": variant["id"],
+            "quantity_delta": 5,
+            "reason": "Restock SKU M Hitam",
+            "idempotency_key": "inventory-variant-restock-0001",
+        },
+    )
+    assert response.status_code == 201
+    refreshed = client.get(f"/api/products/{product['id']}").json()
+    assert refreshed["stock"] == 7
+    assert refreshed["variants"][0]["stock"] == 7
