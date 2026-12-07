@@ -527,6 +527,14 @@ def update_order_status(
                 product = db.get(Product, item.product_id)
                 if product:
                     product.stock += item.quantity
+        if order.reward_code:
+            redemption = db.scalar(select(RewardRedemption).where(
+                RewardRedemption.code == order.reward_code,
+                RewardRedemption.status == "applied",
+            ))
+            if redemption:
+                redemption.status = "active"
+                redemption.applied_order_number = None
 
     order.order_status = order_status
     db.commit()
@@ -1405,5 +1413,135 @@ async def biteship_shipping_webhook(request: Request, db: Session = Depends(get_
         order.tracking_number = str(payload.get("courier_waybill_id") or order.tracking_number or "") or None
     db.commit()
     return {"status": "ok", "order_number": order.order_number}
+
+
+
+
+class RewardInput(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    points_cost: int = Field(ge=1, le=1000000)
+    discount_value: int = Field(ge=1, le=10000000)
+    stock: int = Field(default=0, ge=0, le=100000)
+    is_active: bool = True
+
+
+def reward_to_dict(reward: Reward) -> dict[str, Any]:
+    return {
+        "id": reward.id,
+        "name": reward.name,
+        "description": reward.description,
+        "points_cost": reward.points_cost,
+        "discount_value": reward.discount_value,
+        "stock": reward.stock,
+        "is_active": reward.is_active,
+        "created_at": reward.created_at,
+    }
+
+
+@app.get("/api/rewards")
+def list_active_rewards(db: Session = Depends(get_db)):
+    rewards = db.scalars(
+        select(Reward).where(Reward.is_active.is_(True), Reward.stock > 0).order_by(Reward.points_cost.asc())
+    ).all()
+    return [reward_to_dict(reward) for reward in rewards]
+
+
+@app.get("/api/admin/rewards")
+def list_admin_rewards(db: Session = Depends(get_db), current_admin: str = Depends(get_current_admin)):
+    return [reward_to_dict(reward) for reward in db.scalars(select(Reward).order_by(Reward.created_at.desc())).all()]
+
+
+@app.post("/api/admin/rewards", status_code=status.HTTP_201_CREATED)
+def create_reward(payload: RewardInput, db: Session = Depends(get_db), current_admin: str = Depends(get_current_admin)):
+    reward = Reward(**payload.model_dump())
+    db.add(reward)
+    db.commit()
+    db.refresh(reward)
+    return reward_to_dict(reward)
+
+
+@app.put("/api/admin/rewards/{reward_id}")
+def update_reward(reward_id: int, payload: RewardInput, db: Session = Depends(get_db), current_admin: str = Depends(get_current_admin)):
+    reward = db.get(Reward, reward_id)
+    if not reward:
+        raise HTTPException(status_code=404, detail="Reward tidak ditemukan.")
+    for key, value in payload.model_dump().items():
+        setattr(reward, key, value)
+    db.commit()
+    db.refresh(reward)
+    return reward_to_dict(reward)
+
+
+@app.get("/api/customers/me/rewards")
+def customer_reward_codes(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
+    redemptions = db.scalars(
+        select(RewardRedemption)
+        .where(RewardRedemption.customer_id == customer.id)
+        .order_by(RewardRedemption.created_at.desc())
+        .limit(100)
+    ).all()
+    return [
+        {
+            "code": row.code,
+            "reward_id": row.reward_id,
+            "points_spent": row.points_spent,
+            "discount_value": row.discount_value,
+            "status": row.status,
+            "applied_order_number": row.applied_order_number,
+            "expires_at": row.expires_at,
+            "created_at": row.created_at,
+        }
+        for row in redemptions
+    ]
+
+
+@app.post("/api/rewards/{reward_id}/redeem")
+def redeem_reward(
+    reward_id: int,
+    customer: Customer = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+):
+    reward = db.get(Reward, reward_id)
+    if not reward or not reward.is_active:
+        raise HTTPException(status_code=404, detail="Reward tidak tersedia.")
+    if reward.stock <= 0:
+        raise HTTPException(status_code=409, detail="Stok reward sudah habis.")
+    if customer.points < reward.points_cost:
+        raise HTTPException(status_code=409, detail="Poin kamu belum mencukupi untuk menukar reward ini.")
+
+    reward.stock -= 1
+    customer.points -= reward.points_cost
+    code = "ZNB-" + secrets.token_hex(4).upper()
+    expires_at = datetime.now(timezone.utc) + timedelta(days=30)
+    redemption = RewardRedemption(
+        customer_id=customer.id,
+        reward_id=reward.id,
+        code=code,
+        points_spent=reward.points_cost,
+        discount_value=reward.discount_value,
+        status="active",
+        expires_at=expires_at,
+    )
+    db.add(redemption)
+    db.add(PointTransaction(
+        customer_id=customer.id,
+        points=-reward.points_cost,
+        reason=f"Redeem reward: {reward.name}",
+        reference=code,
+    ))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Penukaran reward bentrok. Silakan coba kembali.")
+    return {
+        "message": "Reward berhasil ditukar.",
+        "code": code,
+        "points_spent": reward.points_cost,
+        "balance": customer.points,
+        "discount_value": reward.discount_value,
+        "expires_at": expires_at,
+    }
 
 
