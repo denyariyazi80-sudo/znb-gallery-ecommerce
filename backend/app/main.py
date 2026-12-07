@@ -349,8 +349,12 @@ app = FastAPI(
 
 allowed_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
 cors_origin_list = [origin.strip() for origin in allowed_origins.split(",") if origin.strip()]
-if APP_ENV == "production" and (not cors_origin_list or "*" in cors_origin_list):
-    raise RuntimeError("CORS_ORIGINS production wajib berisi origin frontend HTTPS yang spesifik.")
+if APP_ENV == "production" and (
+    not cors_origin_list
+    or "*" in cors_origin_list
+    or any(not origin.startswith("https://") or origin.endswith("/") for origin in cors_origin_list)
+):
+    raise RuntimeError("CORS_ORIGINS production wajib berisi origin frontend HTTPS yang spesifik tanpa wildcard atau trailing slash.")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origin_list,
