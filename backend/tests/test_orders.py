@@ -460,8 +460,8 @@ def test_biteship_cod_booking_and_shipping_webhook_update_tracking(client, monke
     product, admin_access_token = create_product(client, price=125000)
 
     class FakeResponse:
-        def __init__(self, payload):
-            self.status_code = 201
+        def __init__(self, payload, status_code=200):
+            self.status_code = status_code
             self.payload = payload
 
         def json(self):
@@ -479,7 +479,7 @@ def test_biteship_cod_booking_and_shipping_webhook_update_tracking(client, monke
             "id": "biteship-order-test-001",
             "status": "confirmed",
             "courier": {"company": "jne", "waybill_id": "JNE-TEST-123"},
-        })
+        }, status_code=201)
 
     monkeypatch.setattr(main.httpx, "post", fake_post)
     quote_response = client.post(
