@@ -999,3 +999,25 @@ def test_readiness_endpoint_checks_database_and_security_headers(client):
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
     assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+
+
+def test_daily_game_activity_uses_jakarta_calendar_date(client, monkeypatch):
+    from datetime import date
+
+    token = client.post(
+        "/api/customers/register",
+        json={
+            "username": "jakarta_day_member",
+            "password": "secure-password-123",
+            "full_name": "Jakarta Day Member",
+            "phone": "081234567890",
+        },
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    monkeypatch.setattr(main, "jakarta_today", lambda: date(2099, 1, 2))
+    checkin = client.post("/api/games/daily-checkin", headers=headers)
+    assert checkin.status_code == 200
+    status_response = client.get("/api/games/me", headers=headers)
+    assert status_response.status_code == 200
+    assert status_response.json()["date"] == "2099-01-02"
+    assert "daily_checkin" in status_response.json()["completed"]
