@@ -73,7 +73,7 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi databa
 - Midtrans Snap payment session, penyimpanan URL pembayaran, dan webhook dengan verifikasi signature serta validasi nominal.
 - Registrasi dan login pelanggan berbasis username/password dengan password hash dan JWT.
 - Profil pelanggan dan saldo serta riwayat poin loyalitas.
-- Game Center: daily check-in, fashion quiz, dan lucky spin dengan batas satu kali per game per hari yang divalidasi server.
+- Game Center: daily check-in, bank pertanyaan Fashion Quiz yang berganti harian dan divalidasi server, serta lucky spin; batas satu kali per game per hari memakai kalender Asia/Jakarta.
 - Admin dapat mengatur reward berdasarkan biaya poin, nilai diskon, stok, dan status aktif.
 - Penukaran poin menghasilkan kode kupon unik yang dapat digunakan satu kali saat checkout; kupon dipulihkan jika pesanan dibatalkan.
 - Login admin berbasis JWT dan pengelolaan produk (tambah, edit, hapus).
