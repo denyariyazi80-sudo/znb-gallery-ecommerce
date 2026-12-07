@@ -4,9 +4,17 @@ import RewardAdmin from './RewardAdmin.jsx';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
 const orderStatusOptions = { pending: ['pending', 'processing', 'cancelled'], processing: ['processing', 'shipped', 'cancelled'], shipped: ['shipped', 'completed'], completed: ['completed'], cancelled: ['cancelled'] };
-const initialForm = { name: '', category: 'Abaya', price: '', stock: '', image_url: '', description: '', sizes: '', colors: '', tag: 'PRODUK BARU' };
+const initialForm = { name: '', category: 'Abaya', price: '', stock: '', image_url: '', description: '', sizes: '', colors: '', variantLines: '', tag: 'PRODUK BARU' };
 const toProduct = (item) => ({ ...item, image: item.image_url || item.image || '' });
-const toPayload = (form) => ({ ...form, price: Number(form.price), stock: Number(form.stock || 0), image_url: form.image_url || null });
+const toPayload = (form) => {
+  const variants = (form.variantLines || '').split('\n').map(line => line.trim()).filter(Boolean).map((line, index) => {
+    const [sku, size, color, stock, price] = line.split('|').map(value => value.trim());
+    if (!size || !color || !/^\d+$/.test(stock || '')) throw new Error('Baris varian ' + (index + 1) + ' harus berformat SKU|Ukuran|Warna|Stok|HargaOpsional.');
+    if (price && !/^\d+$/.test(price)) throw new Error('Harga varian pada baris ' + (index + 1) + ' harus berupa angka.');
+    return { sku: sku || null, size, color, stock: Number(stock), price_override: price ? Number(price) : null, is_active: true };
+  });
+  return { ...form, variantLines: undefined, variants, price: Number(form.price), stock: Number(form.stock || 0), image_url: form.image_url || null };
+};
 
 export default function AdminDashboard() {
   const [products, setProducts] = useState([]);
@@ -176,10 +184,11 @@ export default function AdminDashboard() {
     setSaving(true);
     setMessage('');
     try {
+      const productPayload = toPayload(form);
       const response = await fetch(API_BASE + (editingId ? '/api/products/' + editingId : '/api/products'), {
         method: editingId ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: JSON.stringify(toPayload(form)),
+        body: JSON.stringify(productPayload),
       });
       if (!response.ok) {
         const detail = await response.json().catch(() => ({}));
@@ -210,6 +219,7 @@ export default function AdminDashboard() {
       description: item.description || '',
       sizes: item.sizes || '',
       colors: item.colors || '',
+      variantLines: (item.variants || []).map(v => [v.sku, v.size, v.color, v.stock, v.price_override ?? ''].join('|')).join('\n'),
       tag: item.tag || 'PRODUK BARU',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -265,6 +275,7 @@ export default function AdminDashboard() {
         <div className="admin-form-row"><label>Harga (Rp)<input required type="number" min="0" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} /></label><label>Stok<input type="number" min="0" value={form.stock} onChange={e => setForm({ ...form, stock: e.target.value })} /></label></div>
         <label>URL foto produk<input value={form.image_url} onChange={e => setForm({ ...form, image_url: e.target.value })} placeholder="URL foto produk" /></label>
         <div className="admin-form-row"><label>Ukuran<input value={form.sizes} onChange={e => setForm({ ...form, sizes: e.target.value })} placeholder="S, M, L, XL" /></label><label>Warna<input value={form.colors} onChange={e => setForm({ ...form, colors: e.target.value })} placeholder="Hitam, Mocca..." /></label></div>
+        <label>Varian stok per SKU<textarea rows="5" value={form.variantLines} onChange={e => setForm({ ...form, variantLines: e.target.value })} placeholder={'ZNB-ABY-S-HITAM|S|Hitam|5|\nZNB-ABY-M-HITAM|M|Hitam|8|\nZNB-ABY-L-MOCCA|L|Mocca|4|295000'} /><small>Satu varian per baris: SKU|Ukuran|Warna|Stok|Harga khusus (opsional). Kosongkan jika memakai stok umum.</small></label>
         <label>Deskripsi produk<textarea rows="4" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Bahan, detail, ukuran, keunggulan produk" /></label>
         <button className="dark-cta" type="submit" disabled={saving}>{saving ? 'MENYIMPAN...' : editingId ? 'SIMPAN PERUBAHAN' : 'SIMPAN KE DATABASE'} <Plus size={15} /></button>
         {editingId && <button type="button" className="back-link" onClick={cancelEdit}>BATAL EDIT</button>}
