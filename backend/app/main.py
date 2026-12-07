@@ -186,6 +186,9 @@ class CustomerOrderStatusOutput(BaseModel):
     total: int
     shipping_courier: str | None
     tracking_number: str | None
+    shipping_service: str | None = None
+    shipping_status: str | None = None
+    destination_postal_code: str | None = None
     created_at: datetime
 
 
@@ -1308,19 +1311,22 @@ def book_biteship_shipment(
 
 @app.post("/api/webhooks/biteship")
 async def biteship_shipping_webhook(request: Request, db: Session = Depends(get_db)):
-    secret = os.getenv("BITESHIP_WEBHOOK_SECRET", "").strip()
-    header_name = os.getenv("BITESHIP_WEBHOOK_HEADER_NAME", "x-biteship-signature").strip().lower()
-    if secret:
-        supplied = request.headers.get(header_name, "")
-        if not hmac.compare_digest(supplied, secret):
-            raise HTTPException(status_code=403, detail="Signature webhook Biteship tidak valid.")
     raw_body = await request.body()
     if not raw_body:
         return {"status": "ok", "message": "Webhook endpoint verified."}
+    secret = os.getenv("BITESHIP_WEBHOOK_SECRET", "").strip()
+    header_name = os.getenv("BITESHIP_WEBHOOK_HEADER_NAME", "x-biteship-signature").strip().lower()
+    if not secret:
+        raise HTTPException(status_code=503, detail="BITESHIP_WEBHOOK_SECRET wajib dikonfigurasi sebelum menerima event pengiriman.")
+    supplied = request.headers.get(header_name, "")
+    if not hmac.compare_digest(supplied, secret):
+        raise HTTPException(status_code=403, detail="Signature webhook Biteship tidak valid.")
     try:
         payload = await request.json()
     except ValueError:
         raise HTTPException(status_code=400, detail="Payload webhook Biteship tidak valid.")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Payload webhook Biteship harus berupa objek JSON.")
     event = str(payload.get("event", ""))
     biteship_order_id = str(payload.get("order_id", ""))
     if not event or not biteship_order_id:
