@@ -1271,6 +1271,19 @@ class CustomerTokenOutput(BaseModel):
 def jakarta_today() -> date:
     return datetime.now(ZoneInfo('Asia/Jakarta')).date()
 
+QUIZ_QUESTIONS = [
+    {"id": "modest-01", "question": "Aksesori yang umum digunakan untuk menutup kepala disebut?", "options": [{"label": "Hijab", "value": "hijab"}, {"label": "Ikat pinggang", "value": "belt"}, {"label": "Gelang", "value": "bracelet"}], "answer": "hijab"},
+    {"id": "modest-02", "question": "Bahan yang dikenal ringan dan nyaman untuk pakaian harian di cuaca panas adalah?", "options": [{"label": "Katun", "value": "katun"}, {"label": "Wol tebal", "value": "wol"}, {"label": "Kulit sintetis", "value": "kulit"}], "answer": "katun"},
+    {"id": "modest-03", "question": "Manakah yang termasuk warna netral dan mudah dipadukan?", "options": [{"label": "Krem", "value": "krem"}, {"label": "Neon menyala", "value": "neon"}, {"label": "Fluoresen", "value": "fluoresen"}], "answer": "krem"},
+    {"id": "modest-04", "question": "Apa ciri utama potongan busana modest?", "options": [{"label": "Longgar dan tidak menerawang", "value": "loose"}, {"label": "Sangat ketat", "value": "ketat"}, {"label": "Transparan", "value": "transparan"}], "answer": "loose"},
+    {"id": "modest-05", "question": "Apa fungsi furing pada busana?", "options": [{"label": "Lapisan bagian dalam", "value": "lapisan"}, {"label": "Hiasan sepatu", "value": "sepatu"}, {"label": "Pengikat pinggang", "value": "ikat"}], "answer": "lapisan"},
+]
+
+
+def daily_quiz_question(day: date) -> dict[str, Any]:
+    question = QUIZ_QUESTIONS[day.toordinal() % len(QUIZ_QUESTIONS)]
+    return {key: value for key, value in question.items() if key != "answer"}
+
 
 def require_customer_auth_configuration() -> None:
     if not JWT_SECRET_KEY:
@@ -1408,7 +1421,7 @@ def customer_game_status(customer: Customer = Depends(get_current_customer), db:
             GameActivity.activity_date == today,
         )
     ).all())
-    return {"date": today.isoformat(), "completed": sorted(completed), "points": customer.points}
+    return {"date": today.isoformat(), "completed": sorted(completed), "points": customer.points, "quiz": daily_quiz_question(today)}
 
 
 @app.post("/api/games/daily-checkin")
@@ -1434,6 +1447,7 @@ def daily_checkin(customer: Customer = Depends(get_current_customer), db: Sessio
 
 class QuizAnswerInput(BaseModel):
     answer: str = Field(min_length=1, max_length=40)
+    question_id: str | None = Field(default=None, max_length=40)
 
 
 @app.post("/api/games/daily-quiz")
@@ -1446,8 +1460,11 @@ def daily_quiz(payload: QuizAnswerInput, customer: Customer = Depends(get_curren
     ))
     if existing:
         raise HTTPException(status_code=409, detail="Kuis hari ini sudah dijawab.")
-    # The answer is validated on the server; clients cannot submit their own reward value.
-    correct = payload.answer.strip().lower() == "hijab"
+    # The daily question is selected and validated by the server; clients cannot set their own reward.
+    question = next(item for item in QUIZ_QUESTIONS if item["id"] == daily_quiz_question(today)["id"])
+    if payload.question_id and payload.question_id != question["id"]:
+        raise HTTPException(status_code=409, detail="Pertanyaan kuis sudah berganti. Muat ulang Game Center.")
+    correct = payload.answer.strip().lower() == question["answer"]
     points = 10 if correct else 0
     db.add(GameActivity(customer_id=customer.id, game_key="daily_quiz", activity_date=today, points_awarded=points))
     if points:
