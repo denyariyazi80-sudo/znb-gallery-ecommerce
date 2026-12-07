@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Trash2, Bot, Package, ShoppingBag, Sparkles, RefreshCw, LogOut } from 'lucide-react';
+import RewardAdmin from './RewardAdmin.jsx';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
 const orderStatusOptions = { pending: ['pending', 'processing', 'cancelled'], processing: ['processing', 'shipped', 'cancelled'], shipped: ['shipped', 'completed'], completed: ['completed'], cancelled: ['cancelled'] };
@@ -287,6 +288,7 @@ export default function AdminDashboard() {
       <div><b>{order.order_number}</b><small>{new Date(order.created_at).toLocaleString('id-ID')} · {order.customer_name} · {order.customer_phone}</small><small>{order.shipping_address}</small><small>{order.items.map((item) => item.product_name + (item.size ? ' · ' + item.size : '') + (item.color ? ' · ' + item.color : '') + ' × ' + item.quantity).join(', ')}</small><strong>Rp {Number(order.total).toLocaleString('id-ID')} · {order.payment_method === 'cod' ? 'COD' : order.payment_method === 'midtrans_snap' ? 'Midtrans online' : order.payment_method === 'qris_manual' ? 'QRIS manual' : 'Transfer manual'}</strong><small>Status pembayaran: {order.payment_status}</small></div>
       <label>Status pesanan<select value={order.order_status} onChange={(event) => changeOrderStatus(order.order_number, event.target.value)}>{(orderStatusOptions[order.order_status] || [order.order_status]).map((status) => <option key={status} value={status}>{status}</option>)}</select></label><label>Status pembayaran<select value={order.payment_status} onChange={(event) => changePaymentStatus(order.order_number, event.target.value)}>{['pending','paid','failed','refunded'].map((status) => <option key={status} value={status}>{status}</option>)}</select></label><small>Ekspedisi: {order.shipping_courier || 'Belum diatur'} · {order.shipping_service || ''} · Resi: {order.tracking_number || '-'}</small><small>Status pengiriman: {order.shipping_status || 'Belum dibuat'}</small><strong>Total termasuk ongkir: Rp {Number(order.total).toLocaleString('id-ID')}</strong>{order.shipping_quote_id && !order.biteship_order_id ? <button type="button" onClick={() => bookShipping(order.order_number)}>Buat pengiriman via Biteship</button> : <button type="button" onClick={() => updateShipping(order.order_number)}>Atur kurir & nomor resi manual</button>}
     </article>)}</div>}
+        <RewardAdmin token={token} />
         <p className="detail-note">Akses pengelolaan dilindungi login admin. Jangan menyimpan kredensial di source code.</p>
   </section>;
 }
