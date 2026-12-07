@@ -512,3 +512,80 @@ def test_biteship_cod_booking_and_shipping_webhook_update_tracking(client, monke
     assert tracked.status_code == 200
     assert tracked.json()["shipping_status"] == "delivered"
     assert tracked.json()["order_status"] == "completed"
+
+
+def test_reward_redemption_applies_discount_and_cancellation_releases_coupon(client):
+    product, admin_access_token = create_product(client, price=125000)
+    admin_headers = {"Authorization": f"Bearer {admin_access_token}"}
+    reward_response = client.post(
+        "/api/admin/rewards",
+        headers=admin_headers,
+        json={
+            "name": "Diskon Member",
+            "description": "Kupon diskon untuk member ZNB",
+            "points_cost": 5,
+            "discount_value": 20000,
+            "stock": 1,
+            "is_active": True,
+        },
+    )
+    assert reward_response.status_code == 201
+    reward = reward_response.json()
+
+    registration = client.post(
+        "/api/customers/register",
+        json={
+            "username": "reward_member",
+            "password": "secure-password-123",
+            "full_name": "Reward Member",
+            "phone": "081234567890",
+        },
+    )
+    customer_headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
+    checkin = client.post("/api/games/daily-checkin", headers=customer_headers)
+    assert checkin.status_code == 200
+
+    redeemed = client.post(f"/api/rewards/{reward['id']}/redeem", headers=customer_headers)
+    assert redeemed.status_code == 200
+    assert redeemed.json()["balance"] == 0
+    coupon_code = redeemed.json()["code"]
+
+    payload = checkout_payload(product["id"], quantity=1, payment_method="manual_transfer")
+    payload["reward_code"] = coupon_code
+    payload["idempotency_key"] = "reward-order-key-first-001"
+    order = client.post("/api/orders", headers=customer_headers, json=payload)
+    assert order.status_code == 201
+    assert order.json()["discount_amount"] == 20000
+    assert order.json()["total"] == 105000
+
+    cancelled = client.patch(
+        f"/api/admin/orders/{order.json()['order_number']}/status?order_status=cancelled",
+        headers=admin_headers,
+    )
+    assert cancelled.status_code == 200
+    reward_codes = client.get("/api/customers/me/rewards", headers=customer_headers)
+    assert reward_codes.status_code == 200
+    assert reward_codes.json()[0]["status"] == "active"
+
+
+def test_reward_redemption_rejects_insufficient_points(client):
+    admin_access_token = admin_token(client)
+    reward = client.post(
+        "/api/admin/rewards",
+        headers={"Authorization": f"Bearer {admin_access_token}"},
+        json={
+            "name": "Diskon Besar",
+            "description": "Reward dengan biaya poin tinggi",
+            "points_cost": 100,
+            "discount_value": 50000,
+            "stock": 5,
+            "is_active": True,
+        },
+    ).json()
+    registration = client.post(
+        "/api/customers/register",
+        json={"username": "no_points", "password": "secure-password-123", "full_name": "No Points", "phone": "081234567890"},
+    )
+    headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
+    response = client.post(f"/api/rewards/{reward['id']}/redeem", headers=headers)
+    assert response.status_code == 409
