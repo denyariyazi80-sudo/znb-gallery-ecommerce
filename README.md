@@ -74,6 +74,8 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi databa
 - Registrasi dan login pelanggan berbasis username/password dengan password hash dan JWT.
 - Profil pelanggan dan saldo serta riwayat poin loyalitas.
 - Game Center: daily check-in, bank pertanyaan Fashion Quiz yang berganti harian dan divalidasi server, serta lucky spin; batas satu kali per game per hari memakai kalender Asia/Jakarta.
+- Penukaran kode reward diklaim secara atomik saat checkout agar satu kode tidak dapat digunakan oleh dua pesanan; kode kembali aktif jika pesanan dibatalkan.
+- Validasi stok di frontend membantu mencegah penambahan produk/SKU habis ke keranjang; backend tetap menjadi sumber validasi stok akhir saat checkout.
 - Admin dapat mengatur reward berdasarkan biaya poin, nilai diskon, stok, dan status aktif.
 - Penukaran poin menghasilkan kode kupon unik yang dapat digunakan satu kali saat checkout; kupon dipulihkan jika pesanan dibatalkan.
 - Login admin berbasis JWT dan pengelolaan produk (tambah, edit, hapus).
