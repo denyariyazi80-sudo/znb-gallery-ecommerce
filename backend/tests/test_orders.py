@@ -1099,3 +1099,28 @@ def test_production_mode_requires_strong_jwt_secret_and_admin_credentials():
     )
     assert result.returncode != 0
     assert "JWT_SECRET_KEY production wajib memiliki minimal 32 karakter acak" in result.stderr
+
+
+def test_production_mode_rejects_wildcard_cors_origin():
+    import os
+    import subprocess
+
+    environment = os.environ.copy()
+    environment.update({
+        "APP_ENV": "production",
+        "DATABASE_URL": "postgresql+psycopg://znb:test@127.0.0.1:5432/znb",
+        "AUTO_CREATE_TABLES": "false",
+        "ADMIN_USERNAME": "znb-admin",
+        "ADMIN_PASSWORD_HASH": "configured-hash-placeholder",
+        "JWT_SECRET_KEY": "a-cryptographically-random-secret-long-enough-for-production",
+        "CORS_ORIGINS": "*",
+    })
+    result = subprocess.run(
+        [sys.executable, "-c", "import app.main"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=environment,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "CORS_ORIGINS production wajib berisi origin frontend HTTPS" in result.stderr
