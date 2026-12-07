@@ -511,4 +511,4 @@ def test_biteship_cod_booking_and_shipping_webhook_update_tracking(client, monke
     tracked = client.get(f"/api/orders/{order['order_number']}/status?phone=081234567890")
     assert tracked.status_code == 200
     assert tracked.json()["shipping_status"] == "delivered"
-    assert tracked.json()["order_status"] == "delivered"
+    assert tracked.json()["order_status"] == "completed"
