@@ -71,6 +71,33 @@ class ProductVariant(Base):
     product: Mapped["Product"] = relationship(back_populates="variants")
 
 
+class InventoryMovement(Base):
+    __tablename__ = "inventory_movements"
+    __table_args__ = (UniqueConstraint("idempotency_key", name="uq_inventory_movement_idempotency"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True)
+    variant_id: Mapped[int | None] = mapped_column(ForeignKey("product_variants.id", ondelete="SET NULL"), nullable=True, index=True)
+    movement_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    quantity_delta: Mapped[int] = mapped_column(Integer, nullable=False)
+    stock_before: Mapped[int] = mapped_column(Integer, nullable=False)
+    stock_after: Mapped[int] = mapped_column(Integer, nullable=False)
+    reference_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    reference_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    notes: Mapped[str] = mapped_column(String(500), nullable=False)
+    created_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False, index=True)
+
+
+class InventoryAdjustmentInput(BaseModel):
+    product_id: int = Field(gt=0)
+    variant_id: int | None = Field(default=None, gt=0)
+    quantity_delta: int = Field(ne=0, ge=-100000, le=100000)
+    reason: str = Field(min_length=3, max_length=500)
+    idempotency_key: str = Field(min_length=16, max_length=120)
+
+
 class ProductVariantInput(BaseModel):
     sku: str | None = Field(default=None, max_length=80)
     size: str = Field(min_length=1, max_length=40)
@@ -453,6 +480,18 @@ def create_order(
                 if reservation.rowcount != 1:
                     db.refresh(selected_variant)
                     raise HTTPException(status_code=409, detail=f"Stok varian {product.name} ({item.size}/{item.color}) tidak mencukupi.")
+                variant_stock_after = db.scalar(select(ProductVariant.stock).where(ProductVariant.id == selected_variant.id))
+                db.add(InventoryMovement(
+                    product_id=product.id,
+                    variant_id=selected_variant.id,
+                    movement_type="sale",
+                    quantity_delta=-item.quantity,
+                    stock_before=int(variant_stock_after) + item.quantity,
+                    stock_after=int(variant_stock_after),
+                    reference_type="order",
+                    reference_id="pending",
+                    notes="Reservasi stok saat checkout",
+                ))
                 aggregate_reservation = db.execute(
                     update(Product).where(Product.id == product.id, Product.stock >= item.quantity)
                     .values(stock=Product.stock - item.quantity)
@@ -462,6 +501,17 @@ def create_order(
                 unit_price = selected_variant.price_override if selected_variant.price_override is not None else product.price
             else:
                 unit_price = product.price
+                legacy_stock_after = db.scalar(select(Product.stock).where(Product.id == product.id))
+                db.add(InventoryMovement(
+                    product_id=product.id,
+                    movement_type="sale",
+                    quantity_delta=-item.quantity,
+                    stock_before=int(legacy_stock_after) + item.quantity,
+                    stock_after=int(legacy_stock_after),
+                    reference_type="order",
+                    reference_id="pending",
+                    notes="Reservasi stok saat checkout",
+                ))
             line_total = unit_price * item.quantity
             subtotal += line_total
             order_items.append(OrderItem(
@@ -525,6 +575,13 @@ def create_order(
             items=order_items,
         )
         db.add(order)
+        db.flush()
+        for movement in db.scalars(select(InventoryMovement).where(
+            InventoryMovement.reference_type == "order",
+            InventoryMovement.reference_id == "pending",
+        )).all():
+            # Only attach movements created in this transaction to this order.
+            movement.reference_id = order.order_number
         if shipping_quote:
             shipping_quote.used_by_order_number = order.order_number
         db.commit()
@@ -599,11 +656,36 @@ def update_order_status(
                     if item.variant_id:
                         matching_variant = db.get(ProductVariant, item.variant_id)
                         if matching_variant:
+                            before = matching_variant.stock
                             matching_variant.stock += item.quantity
                             if matching_variant.is_active:
                                 product.stock += item.quantity
+                            db.add(InventoryMovement(
+                                product_id=product.id,
+                                variant_id=matching_variant.id,
+                                movement_type="cancellation_return",
+                                quantity_delta=item.quantity,
+                                stock_before=before,
+                                stock_after=matching_variant.stock,
+                                reference_type="order",
+                                reference_id=order.order_number,
+                                notes="Pengembalian stok karena pesanan dibatalkan",
+                                created_by=current_admin,
+                            ))
                     else:
+                        before = product.stock
                         product.stock += item.quantity
+                        db.add(InventoryMovement(
+                            product_id=product.id,
+                            movement_type="cancellation_return",
+                            quantity_delta=item.quantity,
+                            stock_before=before,
+                            stock_after=product.stock,
+                            reference_type="order",
+                            reference_id=order.order_number,
+                            notes="Pengembalian stok karena pesanan dibatalkan",
+                            created_by=current_admin,
+                        ))
         if order.reward_code:
             redemption = db.scalar(select(RewardRedemption).where(
                 RewardRedemption.code == order.reward_code,
@@ -672,6 +754,99 @@ def update_order_shipping(
     db.commit()
     db.refresh(order)
     return order
+
+
+def inventory_movement_to_dict(row: InventoryMovement) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "product_id": row.product_id,
+        "variant_id": row.variant_id,
+        "movement_type": row.movement_type,
+        "quantity_delta": row.quantity_delta,
+        "stock_before": row.stock_before,
+        "stock_after": row.stock_after,
+        "reference_type": row.reference_type,
+        "reference_id": row.reference_id,
+        "notes": row.notes,
+        "created_by": row.created_by,
+        "created_at": row.created_at,
+    }
+
+
+@app.get("/api/admin/inventory/movements")
+def list_inventory_movements(
+    product_id: int | None = Query(default=None, gt=0),
+    variant_id: int | None = Query(default=None, gt=0),
+    movement_type: str | None = Query(default=None, pattern="^(opening|restock|sale|cancellation_return|adjustment|return)$"),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    current_admin: str = Depends(get_current_admin),
+):
+    statement = select(InventoryMovement).order_by(InventoryMovement.created_at.desc(), InventoryMovement.id.desc())
+    if product_id is not None:
+        statement = statement.where(InventoryMovement.product_id == product_id)
+    if variant_id is not None:
+        statement = statement.where(InventoryMovement.variant_id == variant_id)
+    if movement_type:
+        statement = statement.where(InventoryMovement.movement_type == movement_type)
+    rows = db.scalars(statement.offset(offset).limit(limit)).all()
+    return {"items": [inventory_movement_to_dict(row) for row in rows], "limit": limit, "offset": offset}
+
+
+@app.post("/api/admin/inventory/adjustments", status_code=status.HTTP_201_CREATED)
+def adjust_inventory(
+    payload: InventoryAdjustmentInput,
+    db: Session = Depends(get_db),
+    current_admin: str = Depends(get_current_admin),
+):
+    existing = db.scalar(select(InventoryMovement).where(InventoryMovement.idempotency_key == payload.idempotency_key))
+    if existing:
+        return {**inventory_movement_to_dict(existing), "duplicate": True}
+    product = db.get(Product, payload.product_id)
+    if not product:
+        raise HTTPException(status_code=404, detail="Produk tidak ditemukan.")
+    if payload.variant_id is not None:
+        variant = db.get(ProductVariant, payload.variant_id)
+        if not variant or variant.product_id != product.id:
+            raise HTTPException(status_code=404, detail="SKU tidak ditemukan pada produk tersebut.")
+        new_stock = variant.stock + payload.quantity_delta
+        if new_stock < 0:
+            raise HTTPException(status_code=409, detail="Penyesuaian akan membuat stok SKU menjadi negatif.")
+        if product.stock + payload.quantity_delta < 0:
+            raise HTTPException(status_code=409, detail="Penyesuaian akan membuat stok agregat produk menjadi negatif.")
+        before = variant.stock
+        variant.stock = new_stock
+        product.stock += payload.quantity_delta
+        movement = InventoryMovement(
+            product_id=product.id, variant_id=variant.id, movement_type="restock" if payload.quantity_delta > 0 else "adjustment",
+            quantity_delta=payload.quantity_delta, stock_before=before, stock_after=new_stock,
+            reference_type="admin_adjustment", reference_id=payload.idempotency_key,
+            idempotency_key=payload.idempotency_key, notes=payload.reason.strip(), created_by=current_admin,
+        )
+    else:
+        new_stock = product.stock + payload.quantity_delta
+        if new_stock < 0:
+            raise HTTPException(status_code=409, detail="Penyesuaian akan membuat stok produk menjadi negatif.")
+        before = product.stock
+        product.stock = new_stock
+        movement = InventoryMovement(
+            product_id=product.id, movement_type="restock" if payload.quantity_delta > 0 else "adjustment",
+            quantity_delta=payload.quantity_delta, stock_before=before, stock_after=new_stock,
+            reference_type="admin_adjustment", reference_id=payload.idempotency_key,
+            idempotency_key=payload.idempotency_key, notes=payload.reason.strip(), created_by=current_admin,
+        )
+    db.add(movement)
+    try:
+        db.commit()
+        db.refresh(movement)
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(select(InventoryMovement).where(InventoryMovement.idempotency_key == payload.idempotency_key))
+        if existing:
+            return {**inventory_movement_to_dict(existing), "duplicate": True}
+        raise HTTPException(status_code=409, detail="Penyesuaian stok bentrok. Silakan coba kembali.")
+    return inventory_movement_to_dict(movement)
 
 
 @app.get("/api/products", response_model=list[ProductOutput])
