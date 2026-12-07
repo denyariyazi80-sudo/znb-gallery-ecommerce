@@ -495,6 +495,12 @@ def test_biteship_cod_booking_and_shipping_webhook_update_tracking(client, monke
     payload.update({"shipping_quote_id": quote["id"], "destination_postal_code": "40123"})
     order = client.post("/api/orders", json=payload).json()
 
+    processed = client.patch(
+        f"/api/admin/orders/{order['order_number']}/status?order_status=processing",
+        headers={"Authorization": f"Bearer {admin_access_token}"},
+    )
+    assert processed.status_code == 200
+
     booking = client.post(
         f"/api/admin/orders/{order['order_number']}/shipping/book",
         headers={"Authorization": f"Bearer {admin_access_token}"},
