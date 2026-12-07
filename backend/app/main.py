@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import secrets
 from typing import Generator
 
@@ -9,7 +9,7 @@ from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from pwdlib import PasswordHash
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, create_engine, select, update
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
@@ -536,3 +536,268 @@ def delete_product(
     db.delete(product)
     db.commit()
     return None
+
+
+# ---------------------------------------------------------------------------
+# Customer accounts and engagement games
+# ---------------------------------------------------------------------------
+
+class Customer(Base):
+    __tablename__ = "customers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    username: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(500), nullable=False)
+    full_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    phone: Mapped[str] = mapped_column(String(30), nullable=False, default="")
+    email: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    points: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class PointTransaction(Base):
+    __tablename__ = "point_transactions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), nullable=False, index=True)
+    points: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(String(120), nullable=False)
+    reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class GameActivity(Base):
+    __tablename__ = "game_activities"
+    __table_args__ = (UniqueConstraint("customer_id", "game_key", "activity_date", name="uq_customer_game_day"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), nullable=False, index=True)
+    game_key: Mapped[str] = mapped_column(String(40), nullable=False)
+    activity_date: Mapped[date] = mapped_column(nullable=False)
+    points_awarded: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class CustomerRegisterInput(BaseModel):
+    username: str = Field(min_length=4, max_length=40, pattern=r"^[a-zA-Z0-9_]+$")
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(min_length=2, max_length=160)
+    phone: str = Field(min_length=8, max_length=30)
+    email: str | None = Field(default=None, max_length=180)
+
+
+class CustomerLoginInput(BaseModel):
+    username: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class CustomerOutput(BaseModel):
+    id: int
+    username: str
+    full_name: str
+    phone: str
+    email: str | None
+    points: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CustomerTokenOutput(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    customer: CustomerOutput
+
+
+def require_customer_auth_configuration() -> None:
+    if not JWT_SECRET_KEY:
+        raise HTTPException(status_code=503, detail="Autentikasi pelanggan belum dikonfigurasi di server.")
+
+
+def create_customer_access_token(customer_id: int) -> str:
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=JWT_EXPIRE_MINUTES)
+    return jwt.encode(
+        {"sub": f"customer:{customer_id}", "exp": expires_at},
+        JWT_SECRET_KEY,
+        algorithm=JWT_ALGORITHM,
+    )
+
+
+def get_current_customer(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> Customer:
+    require_customer_auth_configuration()
+    unauthorized = HTTPException(
+        status_code=401,
+        detail="Sesi pelanggan tidak valid atau sudah kedaluwarsa.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
+        subject = payload.get("sub", "")
+        if not isinstance(subject, str) or not subject.startswith("customer:"):
+            raise unauthorized
+        customer_id = int(subject.split(":", 1)[1])
+    except (JWTError, ValueError, TypeError):
+        raise unauthorized
+    customer = db.get(Customer, customer_id)
+    if not customer or not customer.is_active:
+        raise unauthorized
+    return customer
+
+
+def add_customer_points(db: Session, customer: Customer, points: int, reason: str, reference: str | None = None) -> None:
+    if points <= 0:
+        raise ValueError("Poin yang diberikan harus lebih besar dari nol.")
+    customer.points += points
+    db.add(PointTransaction(customer_id=customer.id, points=points, reason=reason, reference=reference))
+
+
+@app.post("/api/customers/register", response_model=CustomerTokenOutput, status_code=status.HTTP_201_CREATED)
+def register_customer(payload: CustomerRegisterInput, db: Session = Depends(get_db)):
+    require_customer_auth_configuration()
+    username = payload.username.strip().lower()
+    if db.scalar(select(Customer).where(Customer.username == username)):
+        raise HTTPException(status_code=409, detail="Username sudah digunakan. Silakan pilih username lain.")
+    customer = Customer(
+        username=username,
+        password_hash=password_hash.hash(payload.password),
+        full_name=payload.full_name.strip(),
+        phone=payload.phone.strip(),
+        email=payload.email.strip().lower() if payload.email else None,
+    )
+    db.add(customer)
+    try:
+        db.commit()
+        db.refresh(customer)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Username sudah digunakan. Silakan pilih username lain.")
+    return CustomerTokenOutput(
+        access_token=create_customer_access_token(customer.id),
+        expires_in=JWT_EXPIRE_MINUTES * 60,
+        customer=customer,
+    )
+
+
+@app.post("/api/customers/login", response_model=CustomerTokenOutput)
+def login_customer(payload: CustomerLoginInput, db: Session = Depends(get_db)):
+    require_customer_auth_configuration()
+    customer = db.scalar(select(Customer).where(Customer.username == payload.username.strip().lower()))
+    if not customer or not customer.is_active or not password_hash.verify(payload.password, customer.password_hash):
+        raise HTTPException(status_code=401, detail="Username atau password salah.")
+    return CustomerTokenOutput(
+        access_token=create_customer_access_token(customer.id),
+        expires_in=JWT_EXPIRE_MINUTES * 60,
+        customer=customer,
+    )
+
+
+@app.get("/api/customers/me", response_model=CustomerOutput)
+def customer_me(customer: Customer = Depends(get_current_customer)):
+    return customer
+
+
+@app.get("/api/customers/me/points")
+def customer_points(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
+    transactions = db.scalars(
+        select(PointTransaction)
+        .where(PointTransaction.customer_id == customer.id)
+        .order_by(PointTransaction.created_at.desc())
+        .limit(50)
+    ).all()
+    return {
+        "balance": customer.points,
+        "transactions": [
+            {"points": row.points, "reason": row.reason, "reference": row.reference, "created_at": row.created_at}
+            for row in transactions
+        ],
+    }
+
+
+@app.get("/api/games")
+def list_games():
+    return [
+        {"key": "daily_checkin", "name": "Daily Check-in", "description": "Klaim poin harian dengan masuk ke Game Center.", "points": 5, "frequency": "daily"},
+        {"key": "daily_quiz", "name": "Fashion Quiz", "description": "Jawab satu kuis seputar fashion setiap hari.", "points": 10, "frequency": "daily"},
+        {"key": "lucky_spin", "name": "Lucky Spin", "description": "Putar roda keberuntungan satu kali setiap hari.", "points": "0-20", "frequency": "daily"},
+    ]
+
+
+@app.get("/api/games/me")
+def customer_game_status(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
+    today = date.today()
+    completed = set(db.scalars(
+        select(GameActivity.game_key).where(
+            GameActivity.customer_id == customer.id,
+            GameActivity.activity_date == today,
+        )
+    ).all())
+    return {"date": today.isoformat(), "completed": sorted(completed), "points": customer.points}
+
+
+@app.post("/api/games/daily-checkin")
+def daily_checkin(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
+    today = date.today()
+    existing = db.scalar(select(GameActivity).where(
+        GameActivity.customer_id == customer.id,
+        GameActivity.game_key == "daily_checkin",
+        GameActivity.activity_date == today,
+    ))
+    if existing:
+        raise HTTPException(status_code=409, detail="Check-in hari ini sudah diklaim.")
+    activity = GameActivity(customer_id=customer.id, game_key="daily_checkin", activity_date=today, points_awarded=5)
+    db.add(activity)
+    add_customer_points(db, customer, 5, "Daily check-in", today.isoformat())
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Check-in hari ini sudah diklaim.")
+    return {"message": "Check-in berhasil.", "points_awarded": 5, "balance": customer.points}
+
+
+class QuizAnswerInput(BaseModel):
+    answer: str = Field(min_length=1, max_length=40)
+
+
+@app.post("/api/games/daily-quiz")
+def daily_quiz(payload: QuizAnswerInput, customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
+    today = date.today()
+    existing = db.scalar(select(GameActivity).where(
+        GameActivity.customer_id == customer.id,
+        GameActivity.game_key == "daily_quiz",
+        GameActivity.activity_date == today,
+    ))
+    if existing:
+        raise HTTPException(status_code=409, detail="Kuis hari ini sudah dijawab.")
+    # The answer is validated on the server; clients cannot submit their own reward value.
+    correct = payload.answer.strip().lower() == "hijab"
+    points = 10 if correct else 0
+    db.add(GameActivity(customer_id=customer.id, game_key="daily_quiz", activity_date=today, points_awarded=points))
+    if points:
+        add_customer_points(db, customer, points, "Fashion quiz", today.isoformat())
+    db.commit()
+    return {"correct": correct, "points_awarded": points, "balance": customer.points, "message": "Benar! Kamu mendapat 10 poin." if correct else "Belum tepat. Coba lagi besok."}
+
+
+@app.post("/api/games/lucky-spin")
+def lucky_spin(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
+    today = date.today()
+    existing = db.scalar(select(GameActivity).where(
+        GameActivity.customer_id == customer.id,
+        GameActivity.game_key == "lucky_spin",
+        GameActivity.activity_date == today,
+    ))
+    if existing:
+        raise HTTPException(status_code=409, detail="Lucky Spin hari ini sudah digunakan.")
+    reward = secrets.choice([0, 5, 10, 10, 15, 20])
+    db.add(GameActivity(customer_id=customer.id, game_key="lucky_spin", activity_date=today, points_awarded=reward))
+    if reward:
+        add_customer_points(db, customer, reward, "Lucky Spin", today.isoformat())
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Lucky Spin hari ini sudah digunakan.")
+    return {"points_awarded": reward, "balance": customer.points, "message": f"Kamu mendapat {reward} poin."}
