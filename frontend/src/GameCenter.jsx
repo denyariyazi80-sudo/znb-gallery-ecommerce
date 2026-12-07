@@ -9,6 +9,8 @@ export default function GameCenter({ token, onLogin }) {
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [quizAnswer, setQuizAnswer] = useState('');
+  const [rewards, setRewards] = useState([]);
+  const [myRewards, setMyRewards] = useState([]);
 
   const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
   const refresh = async () => {
@@ -21,7 +23,14 @@ export default function GameCenter({ token, onLogin }) {
     } catch (error) { setMessage(error.message); }
     finally { setLoading(false); }
   };
-  useEffect(() => { if (token) refresh(); else setLoading(false); }, [token]);
+  const loadRewards = async () => {
+    try { const response = await fetch(API_BASE + '/api/rewards'); const data = await response.json().catch(() => []); if (response.ok) setRewards(data); } catch { /* Reward catalog remains optional while the API is offline. */ }
+  };
+  const loadMyRewards = async () => {
+    if (!token) return;
+    try { const response = await fetch(API_BASE + '/api/customers/me/rewards', { headers: { Authorization: 'Bearer ' + token } }); const data = await response.json().catch(() => []); if (response.ok) setMyRewards(data); } catch { /* Keep the current reward list visible. */ }
+  };
+  useEffect(() => { loadRewards(); if (token) { refresh(); loadMyRewards(); } else setLoading(false); }, [token]);
 
   const play = async (key, endpoint, payload = {}) => {
     setBusy(key); setMessage('');
@@ -31,6 +40,8 @@ export default function GameCenter({ token, onLogin }) {
       if (!response.ok) throw new Error(data.detail || 'Permainan tidak dapat diproses.');
       setMessage(data.message || ('Kamu mendapatkan ' + data.points_awarded + ' poin.'));
       await refresh();
+      await loadRewards();
+      await loadMyRewards();
     } catch (error) { setMessage(error.message); }
     finally { setBusy(''); }
   };
@@ -49,6 +60,16 @@ export default function GameCenter({ token, onLogin }) {
       <article className="agent-panel"><p className="eyebrow">GAME 02</p><h2>Fashion Quiz</h2><p>Aksesori yang umum digunakan untuk menutup kepala disebut?</p><label>Pilih jawaban<select value={quizAnswer} onChange={e => setQuizAnswer(e.target.value)}><option value="">Pilih jawaban</option><option value="hijab">Hijab</option><option value="belt">Ikat pinggang</option><option value="bracelet">Gelang</option></select></label><button className="dark-cta" disabled={busy !== '' || done('daily_quiz') || !quizAnswer} onClick={() => play('daily_quiz','/api/games/daily-quiz',{ answer: quizAnswer })}>{done('daily_quiz') ? 'SUDAH DIMAINKAN HARI INI' : busy === 'daily_quiz' ? 'MEMPROSES...' : 'JAWAB KUIS · HINGGA 10 POIN'}</button></article>
       <article className="agent-panel"><p className="eyebrow">GAME 03</p><h2>Lucky Spin</h2><p>Putar roda keberuntungan satu kali sehari. Hadiah 0–20 poin.</p><button className="dark-cta" disabled={busy !== '' || done('lucky_spin')} onClick={() => play('lucky_spin','/api/games/lucky-spin')}>{done('lucky_spin') ? 'SUDAH DIPUTAR HARI INI' : busy === 'lucky_spin' ? 'MEMUTAR...' : 'PUTAR SEKARANG'}</button></article>
     </div>}
+
+    <div style={{ marginTop: 48 }}>
+      <p className="eyebrow">MEMBER REWARDS</p><h2 className="page-title" style={{ fontSize: 30 }}>Tukar Poin Jadi Diskon<span>.</span></h2>
+      <p className="page-lead">Reward dan nilai diskon ditentukan oleh administrator ZNB Gallery.</p>
+      {rewards.length === 0 ? <p className="detail-note">Belum ada reward aktif. Silakan kembali lagi nanti.</p> : <div className="admin-columns">{rewards.map(reward => <article className="agent-panel" key={reward.id}><p className="eyebrow">{reward.points_cost.toLocaleString('id-ID')} POIN</p><h2>{reward.name}</h2><p>{reward.description || 'Reward khusus member ZNB Gallery.'}</p><strong>Diskon {Number(reward.discount_value).toLocaleString('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 })}</strong><p className="detail-note">Sisa kuota: {reward.stock}</p><button className="dark-cta" disabled={busy !== '' || status.points < reward.points_cost || reward.stock <= 0} onClick={() => play('reward-' + reward.id, '/api/rewards/' + reward.id + '/redeem')}>{busy === 'reward-' + reward.id ? 'MENUKAR...' : 'TUKAR REWARD'}</button></article>)}</div>}
+    </div>
+    <div style={{ marginTop: 40 }}>
+      <p className="eyebrow">MY COUPONS</p><h2 className="admin-list-title">Kode Diskon Saya</h2>
+      {myRewards.length === 0 ? <p className="detail-note">Belum ada kode diskon yang ditukar.</p> : <div className="admin-product-list">{myRewards.map(item => <article className="admin-order-card" key={item.code}><b>{item.code}</b><strong>Diskon {Number(item.discount_value).toLocaleString('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 })}</strong><small>Status: {item.status} · Berlaku sampai {new Date(item.expires_at).toLocaleDateString('id-ID')}</small><button type="button" onClick={() => navigator.clipboard?.writeText(item.code)}>SALIN KODE</button></article>)}</div>}
+    </div>
     {message && <p className="admin-message" role="status" style={{ marginTop: 20 }}>{message}</p>}
     <p className="detail-note">Poin saat ini adalah poin loyalitas internal. Penukaran menjadi diskon atau hadiah akan diaktifkan setelah aturan reward dan nilai poin disepakati toko.</p>
   </section>;
