@@ -1510,8 +1510,24 @@ def redeem_reward(
     if customer.points < reward.points_cost:
         raise HTTPException(status_code=409, detail="Poin kamu belum mencukupi untuk menukar reward ini.")
 
-    reward.stock -= 1
-    customer.points -= reward.points_cost
+    stock_update = db.execute(
+        update(Reward)
+        .where(Reward.id == reward.id, Reward.is_active.is_(True), Reward.stock > 0)
+        .values(stock=Reward.stock - 1)
+    )
+    if stock_update.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Stok reward sudah habis.")
+    points_update = db.execute(
+        update(Customer)
+        .where(Customer.id == customer.id, Customer.points >= reward.points_cost)
+        .values(points=Customer.points - reward.points_cost)
+    )
+    if points_update.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Poin kamu belum mencukupi untuk menukar reward ini.")
+    db.refresh(reward)
+    db.refresh(customer)
     code = "ZNB-" + secrets.token_hex(4).upper()
     expires_at = datetime.now(timezone.utc) + timedelta(days=30)
     redemption = RewardRedemption(
