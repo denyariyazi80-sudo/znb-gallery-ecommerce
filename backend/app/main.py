@@ -1044,8 +1044,8 @@ def create_midtrans_snap_session(
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
     if order.payment_method != "midtrans_snap":
         raise HTTPException(status_code=409, detail="Pesanan ini tidak menggunakan pembayaran online Midtrans.")
-    if order.order_status == "cancelled" or order.payment_status in {"paid", "refunded"}:
-        raise HTTPException(status_code=409, detail="Pesanan tidak tersedia untuk pembayaran.")
+    if order.order_status == "cancelled" or order.payment_status in {"paid", "refunded", "failed"}:
+        raise HTTPException(status_code=409, detail="Pesanan tidak tersedia untuk pembayaran. Buat pesanan baru jika pembayaran sebelumnya gagal.")
     if order.customer_id is not None:
         if not customer or customer.id != order.customer_id:
             raise HTTPException(status_code=403, detail="Akun ini tidak memiliki akses ke pesanan tersebut.")
@@ -1063,6 +1063,7 @@ def create_midtrans_snap_session(
                 token=order.payment_token,
                 redirect_url=order.payment_url,
             )
+        raise HTTPException(status_code=409, detail="Sesi pembayaran sudah kedaluwarsa. Periksa status pesanan dan buat pesanan baru jika belum dibayar.")
 
     is_production = os.getenv("MIDTRANS_IS_PRODUCTION", "false").lower() == "true"
     endpoint = (
