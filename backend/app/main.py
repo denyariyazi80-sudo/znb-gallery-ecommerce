@@ -27,6 +27,7 @@ JWT_ALGORITHM = "HS256"
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "60"))
 password_hash = PasswordHash.recommended()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/customers/login", auto_error=False)
 
 
 class Base(DeclarativeBase):
@@ -69,6 +70,7 @@ class Order(Base):
     __tablename__ = "orders"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), nullable=True, index=True)
     order_number: Mapped[str] = mapped_column(String(40), unique=True, index=True, nullable=False)
     idempotency_key: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True)
     customer_name: Mapped[str] = mapped_column(String(160), nullable=False)
@@ -279,7 +281,11 @@ def admin_me(current_admin: str = Depends(get_current_admin)):
 
 
 @app.post("/api/orders", response_model=OrderOutput, status_code=status.HTTP_201_CREATED)
-def create_order(payload: OrderCreateInput, db: Session = Depends(get_db)):
+def create_order(
+    payload: OrderCreateInput,
+    db: Session = Depends(get_db),
+    customer = Depends(get_optional_customer),
+):
     # Return the original order on a retried request so stock is never reserved twice.
     if payload.idempotency_key:
         existing_order = db.scalar(select(Order).where(Order.idempotency_key == payload.idempotency_key))
@@ -329,6 +335,7 @@ def create_order(payload: OrderCreateInput, db: Session = Depends(get_db)):
             ))
 
         order = Order(
+            customer_id=customer.id if customer else None,
             order_number="ZNB-" + datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + secrets.token_hex(6).upper(),
             idempotency_key=payload.idempotency_key,
             customer_name=payload.customer_name,
@@ -614,6 +621,32 @@ class CustomerTokenOutput(BaseModel):
 
 def jakarta_today() -> date:
     return datetime.now(ZoneInfo('Asia/Jakarta')).date()
+
+
+def get_optional_customer(
+    token: str | None = Depends(optional_oauth2_scheme),
+    db: Session = Depends(get_db),
+):
+    if not token:
+        return None
+    require_customer_auth_configuration()
+    unauthorized = HTTPException(
+        status_code=401,
+        detail="Sesi pelanggan tidak valid atau sudah kedaluwarsa.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
+        subject = payload.get("sub", "")
+        if not isinstance(subject, str) or not subject.startswith("customer:"):
+            raise unauthorized
+        customer_id = int(subject.split(":", 1)[1])
+    except (JWTError, ValueError, TypeError):
+        raise unauthorized
+    customer = db.get(Customer, customer_id)
+    if not customer or not customer.is_active:
+        raise unauthorized
+    return customer
 
 
 def require_customer_auth_configuration() -> None:
