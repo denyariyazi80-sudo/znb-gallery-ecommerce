@@ -803,6 +803,9 @@ def adjust_inventory(
     product = db.get(Product, payload.product_id)
     if not product:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan.")
+    active_product_variants = [variant for variant in product.variants if variant.is_active]
+    if active_product_variants and payload.variant_id is None:
+        raise HTTPException(status_code=422, detail="Pilih SKU/varian untuk penyesuaian stok produk ini.")
     if payload.variant_id is not None:
         variant = db.get(ProductVariant, payload.variant_id)
         if not variant or variant.product_id != product.id:
