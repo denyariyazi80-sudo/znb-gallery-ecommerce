@@ -67,7 +67,7 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi databa
 - Varian produk berbasis SKU untuk kombinasi ukuran/warna, stok terpisah per varian, harga khusus varian, dan reservasi stok atomik saat checkout.
 - Keranjang dengan pilihan ukuran/warna.
 - Checkout yang menyimpan pesanan ke backend dan memvalidasi harga/stok di server.
-- Metode COD, transfer manual, QRIS manual, dan Midtrans Snap untuk pembayaran online (QRIS/VA/e-wallet yang aktif di akun merchant).
+- Metode COD, transfer manual, QRIS manual dengan instruksi rekening/QRIS yang dapat dikonfigurasi, dan Midtrans Snap untuk pembayaran online (QRIS/VA/e-wallet yang aktif di akun merchant).
 - Nomor pesanan dan halaman pelacakan dengan verifikasi nomor WhatsApp.
 - Riwayat pesanan untuk pelanggan yang login; checkout guest tetap didukung.
 - Midtrans Snap payment session, penyimpanan URL pembayaran, dan webhook dengan verifikasi signature serta validasi nominal.
