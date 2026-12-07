@@ -123,7 +123,8 @@ export default function App() {
   const removeFromCart = (itemToRemove) => setCart((current) => current.filter((item) => !(item.id === itemToRemove.id && (item.size || '') === (itemToRemove.size || '') && (item.color || '') === (itemToRemove.color || ''))));
   const changeQuantity = (itemToChange, delta) => setCart((current) => current.map((item) => item.id === itemToChange.id && (item.size || '') === (itemToChange.size || '') && (item.color || '') === (itemToChange.color || '') ? { ...item, quantity: Math.max(1, item.quantity + delta) } : item));
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0);
-  const cartTotal = cart.reduce((total, item) => total + item.price * item.quantity, 0);
+  const cartItemPrice = (item) => item.variants?.find(v => v.is_active && v.size === item.size && v.color === item.color)?.price_override ?? item.price;
+  const cartTotal = cart.reduce((total, item) => total + cartItemPrice(item) * item.quantity, 0);
   const selectedShipping = shippingQuotes.find((quote) => quote.id === selectedShippingQuote) || null;
   const shippingCost = selectedShipping ? Number(selectedShipping.price) : 0;
   const requestShippingQuotes = async () => {
@@ -275,7 +276,7 @@ export default function App() {
               <button className="dark-cta" type="submit" disabled={submittingOrder}>{submittingOrder ? 'MEMPROSES PESANAN...' : 'BUAT PESANAN'} <ArrowRight size={15} /></button>
               <p className="detail-note">Ongkir dihitung berdasarkan kode pos dan layanan kurir yang tersedia. Pembayaran online akan diarahkan ke Midtrans apabila akun merchant sudah dikonfigurasi.</p>
             </form>
-            <aside className="cart-total"><h2>Ringkasan Pesanan</h2>{cart.map((item) => <p key={item.id}><span>{item.name}{item.size ? ' · ' + item.size : ''}{item.color ? ' · ' + item.color : ''} × {item.quantity}</span><b>{money(item.price * item.quantity)}</b></p>)}<p><span>Ongkos kirim</span><b>{selectedShipping ? money(shippingCost) : "Belum dipilih"}</b></p><p className="total-line"><span>Total pesanan</span><strong>{money(cartTotal + shippingCost)}</strong></p><small>{selectedShipping ? "Pilihan: " + selectedShipping.courier_name + " · " + selectedShipping.service_name : "Pilih kode pos dan cek ongkos kirim sebelum membuat pesanan."}</small></aside>
+            <aside className="cart-total"><h2>Ringkasan Pesanan</h2>{cart.map((item) => <p key={item.id}><span>{item.name}{item.size ? ' · ' + item.size : ''}{item.color ? ' · ' + item.color : ''} × {item.quantity}</span><b>{money(cartItemPrice(item) * item.quantity)}</b></p>)}<p><span>Ongkos kirim</span><b>{selectedShipping ? money(shippingCost) : "Belum dipilih"}</b></p><p className="total-line"><span>Total pesanan</span><strong>{money(cartTotal + shippingCost)}</strong></p><small>{selectedShipping ? "Pilihan: " + selectedShipping.courier_name + " · " + selectedShipping.service_name : "Pilih kode pos dan cek ongkos kirim sebelum membuat pesanan."}</small></aside>
           </div>}
         </section>}
 
