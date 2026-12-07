@@ -151,6 +151,7 @@ class OrderItem(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), nullable=False, index=True)
     product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
+    variant_id: Mapped[int | None] = mapped_column(ForeignKey("product_variants.id", ondelete="SET NULL"), nullable=True)
     product_name: Mapped[str] = mapped_column(String(180), nullable=False)
     unit_price: Mapped[int] = mapped_column(Integer, nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -185,6 +186,7 @@ class OrderItemOutput(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     product_id: int | None
+    variant_id: int | None = None
     product_name: str
     unit_price: int
     quantity: int
@@ -464,6 +466,7 @@ def create_order(
             subtotal += line_total
             order_items.append(OrderItem(
                 product_id=product.id,
+                variant_id=selected_variant.id if selected_variant else None,
                 product_name=product.name,
                 unit_price=unit_price,
                 quantity=item.quantity,
@@ -593,12 +596,14 @@ def update_order_status(
             if item.product_id is not None:
                 product = db.get(Product, item.product_id)
                 if product:
-                    matching_variant = next((variant for variant in product.variants
-                        if variant.size.casefold() == (item.size or "").casefold()
-                        and variant.color.casefold() == (item.color or "").casefold()), None)
-                    if matching_variant:
-                        matching_variant.stock += item.quantity
-                    product.stock += item.quantity
+                    if item.variant_id:
+                        matching_variant = db.get(ProductVariant, item.variant_id)
+                        if matching_variant:
+                            matching_variant.stock += item.quantity
+                            if matching_variant.is_active:
+                                product.stock += item.quantity
+                    else:
+                        product.stock += item.quantity
         if order.reward_code:
             redemption = db.scalar(select(RewardRedemption).where(
                 RewardRedemption.code == order.reward_code,
