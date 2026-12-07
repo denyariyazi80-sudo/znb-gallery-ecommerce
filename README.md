@@ -71,6 +71,7 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi databa
 - Admin dapat mengatur reward berdasarkan biaya poin, nilai diskon, stok, dan status aktif.
 - Penukaran poin menghasilkan kode kupon unik yang dapat digunakan satu kali saat checkout; kupon dipulihkan jika pesanan dibatalkan.
 - Login admin berbasis JWT dan pengelolaan produk (tambah, edit, hapus).
+- Ringkasan inventori admin dengan total unit stok dan peringatan stok minimum per SKU.
 - Dashboard pesanan, status pembayaran, status pesanan, ekspedisi, nomor resi, dan ongkos kirim.
 - Biteship Rates API untuk cek ongkir berdasarkan kode pos, pemilihan layanan, dan filter kurir COD.
 - Booking pengiriman Biteship dari dashboard admin serta webhook status, waybill, dan penyesuaian ongkir dengan header secret dan deduplikasi delivery ID.
