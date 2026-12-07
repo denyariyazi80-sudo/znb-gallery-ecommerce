@@ -120,7 +120,7 @@ export default function App() {
   const selectedShipping = shippingQuotes.find((quote) => quote.id === selectedShippingQuote) || null;
   const shippingCost = selectedShipping ? Number(selectedShipping.price) : 0;
   const requestShippingQuotes = async () => {
-    if (!/^\\d{5}$/.test(customer.postalCode)) { setShippingError('Masukkan kode pos tujuan 5 digit.'); return; }
+    if (!/^\d{5}$/.test(customer.postalCode)) { setShippingError('Masukkan kode pos tujuan 5 digit.'); return; }
     setLoadingShipping(true); setShippingError(''); setShippingQuotes([]); setSelectedShippingQuote('');
     try {
       const response = await fetch(API_BASE + '/api/shipping/quotes', {
@@ -253,7 +253,7 @@ export default function App() {
               <label>Nomor WhatsApp<input required type="tel" minLength="8" maxLength="30" value={customer.phone} onChange={(event) => setCustomer({ ...customer, phone: event.target.value })} placeholder="08xxxxxxxxxx" /></label>
               <label>Email (opsional)<input type="email" value={customer.email} onChange={(event) => setCustomer({ ...customer, email: event.target.value })} placeholder="nama@email.com" /></label>
               <label>Alamat lengkap<textarea required minLength="10" rows="4" value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} placeholder="Jalan, nomor rumah, kecamatan, kota, provinsi" /></label>
-              <label>Kode pos tujuan<input required inputMode="numeric" pattern="[0-9]{5}" minLength="5" maxLength="5" value={customer.postalCode} onChange={(event) => { setCustomer({ ...customer, postalCode: event.target.value.replace(/\\D/g, '').slice(0, 5) }); setShippingQuotes([]); setSelectedShippingQuote(''); }} placeholder="Contoh: 40553" /></label>
+              <label>Kode pos tujuan<input required inputMode="numeric" pattern="[0-9]{5}" minLength="5" maxLength="5" value={customer.postalCode} onChange={(event) => { setCustomer({ ...customer, postalCode: event.target.value.replace(/\D/g, '').slice(0, 5) }); setShippingQuotes([]); setSelectedShippingQuote(''); }} placeholder="Contoh: 40553" /></label>
               <button className="dark-cta" type="button" disabled={loadingShipping || cart.length === 0} onClick={requestShippingQuotes}>{loadingShipping ? "MENGHITUNG ONGKIR..." : "CEK ONGKOS KIRIM"}</button>
               {shippingError && <p className="tracking-error" role="alert">{shippingError}</p>}
               {shippingQuotes.length > 0 && <div className="shipping-options"><b>Pilih layanan pengiriman</b>{shippingQuotes.map(quote => <label key={quote.id} className="shipping-option"><input type="radio" name="shippingQuote" checked={selectedShippingQuote === quote.id} onChange={() => setSelectedShippingQuote(quote.id)} /><span><strong>{quote.courier_name} · {quote.service_name}</strong><small>{quote.duration || "Estimasi mengikuti kurir"}</small></span><b>{money(quote.price)}</b></label>)}</div>}
