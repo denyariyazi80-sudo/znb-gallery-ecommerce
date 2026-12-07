@@ -1053,6 +1053,64 @@ def admin_inventory(
     }
 
 
+@app.get("/api/admin/reports/sales")
+def admin_sales_report(
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    db: Session = Depends(get_db),
+    current_admin: str = Depends(get_current_admin),
+):
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=422, detail="Tanggal awal tidak boleh melewati tanggal akhir.")
+    statement = select(Order).order_by(Order.created_at.asc())
+    orders = db.scalars(statement).all()
+    if date_from:
+        orders = [order for order in orders if order.created_at.date() >= date_from]
+    if date_to:
+        orders = [order for order in orders if order.created_at.date() <= date_to]
+
+    paid_orders = [order for order in orders if order.payment_status == "paid" and order.order_status != "cancelled"]
+    product_revenue = sum(max(0, order.subtotal - order.discount_amount) for order in paid_orders)
+    shipping_revenue = sum(order.shipping_cost for order in paid_orders)
+    gross_paid = sum(order.total for order in paid_orders)
+    payment_methods: dict[str, dict[str, int]] = {}
+    daily_sales: dict[str, dict[str, int]] = {}
+    top_products: dict[str, dict[str, int]] = {}
+    for order in paid_orders:
+        method = order.payment_method
+        payment_methods.setdefault(method, {"orders": 0, "amount": 0})
+        payment_methods[method]["orders"] += 1
+        payment_methods[method]["amount"] += order.total
+        day = order.created_at.date().isoformat()
+        daily_sales.setdefault(day, {"orders": 0, "revenue": 0})
+        daily_sales[day]["orders"] += 1
+        daily_sales[day]["revenue"] += order.total
+        for item in order.items:
+            row = top_products.setdefault(item.product_name, {"quantity": 0, "revenue": 0})
+            row["quantity"] += item.quantity
+            row["revenue"] += item.line_total
+
+    return {
+        "date_from": date_from.isoformat() if date_from else None,
+        "date_to": date_to.isoformat() if date_to else None,
+        "order_count": len(orders),
+        "paid_order_count": len(paid_orders),
+        "cancelled_order_count": sum(1 for order in orders if order.order_status == "cancelled"),
+        "pending_payment_count": sum(1 for order in orders if order.payment_status == "pending" and order.order_status != "cancelled"),
+        "gross_paid": gross_paid,
+        "product_revenue": product_revenue,
+        "shipping_revenue": shipping_revenue,
+        "discount_total": sum(order.discount_amount for order in paid_orders),
+        "average_order_value": round(gross_paid / len(paid_orders)) if paid_orders else 0,
+        "payment_methods": payment_methods,
+        "daily_sales": [{"date": key, **value} for key, value in sorted(daily_sales.items())],
+        "top_products": [
+            {"product_name": key, **value}
+            for key, value in sorted(top_products.items(), key=lambda item: item[1]["revenue"], reverse=True)[:10]
+        ],
+    }
+
+
 # ---------------------------------------------------------------------------
 # Customer accounts and engagement games
 # ---------------------------------------------------------------------------
