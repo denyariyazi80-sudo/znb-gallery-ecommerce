@@ -62,16 +62,26 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi databa
 - Checkout yang menyimpan pesanan ke backend dan memvalidasi harga/stok di server.
 - Metode COD, transfer manual, dan QRIS manual.
 - Nomor pesanan dan halaman pelacakan dengan verifikasi nomor WhatsApp.
+- Registrasi dan login pelanggan berbasis username/password dengan password hash dan JWT.
+- Profil pelanggan dan saldo serta riwayat poin loyalitas.
+- Game Center: daily check-in, fashion quiz, dan lucky spin dengan batas satu kali per game per hari yang divalidasi server.
 - Login admin berbasis JWT dan pengelolaan produk (tambah, edit, hapus).
 - Dashboard pesanan, status pembayaran, status pesanan, ekspedisi, nomor resi, dan ongkos kirim.
 - Pengembalian stok ketika pesanan yang memenuhi syarat dibatalkan.
+
+## Catatan akun pelanggan dan Game Center
+
+- Registrasi pelanggan membutuhkan `JWT_SECRET_KEY` yang kuat di environment backend; gunakan secret yang sama untuk proses autentikasi admin dan pelanggan.
+- Username pelanggan unik dan dinormalisasi menjadi huruf kecil. Password minimal 8 karakter dan disimpan sebagai hash Argon2.
+- Poin game saat ini merupakan poin internal; belum dapat ditukar menjadi diskon atau hadiah sebelum aturan reward ditetapkan.
+- Checkout masih dapat dilakukan sebagai guest. Pengaitan order dengan akun pelanggan dan buku alamat tersimpan akan menjadi tahap pengembangan berikutnya.
 
 ## Batasan sebelum produksi
 
 - Payment gateway belum diintegrasikan. Transfer dan QRIS masih perlu diverifikasi manual oleh toko; status paid hanya boleh dicatat setelah dana benar-benar diterima.
 - Belum ada API kurir untuk cek ongkir, booking pickup, cetak label, atau tracking otomatis. Nama kurir, resi, dan ongkir saat ini dimasukkan admin.
 - COD belum terhubung ke layanan COD ekspedisi.
-- Migrasi awal Alembic dan panduan backup sudah tersedia. Migrasi database produksi tetap harus diuji dan dijalankan secara terkontrol; backup dan uji pemulihan wajib dilakukan.
+- Migrasi Alembic sampai `0003_customer_game_center` mencakup akun pelanggan, transaksi poin, dan aktivitas game. Migrasi database produksi tetap harus diuji dan dijalankan secara terkontrol; backup dan uji pemulihan wajib dilakukan.
 - Token admin saat ini disimpan di localStorage; untuk produksi, pertimbangkan sesi cookie HttpOnly/Secure/SameSite dan mitigasi XSS.
 - SQLite hanya untuk pengembangan. Backend sudah menyiapkan driver PostgreSQL; produksi tetap memerlukan database persisten terkelola, backup otomatis, dan uji pemulihan.
 - Nomor WhatsApp resmi, rekening, akun QRIS, kredensial payment gateway, serta akun ekspedisi milik ZNB Gallery harus dikonfigurasi oleh pemilik toko; jangan menaruh secret di source code.
