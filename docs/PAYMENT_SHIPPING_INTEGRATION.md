@@ -61,7 +61,8 @@ The development branch now includes:
 - Short-lived shipping quotes stored server-side; checkout sends only the quote ID, and the backend calculates shipping cost and total from the stored quote.
 - COD rate requests include the server-calculated COD amount and only return courier services that report COD support.
 - Admin-only shipment booking through Biteship Order API after online payment is confirmed, or for a COD order.
-- Biteship status and waybill webhook with a configurable shared-secret header. Empty validation requests are accepted; non-empty events are rejected unless the webhook secret is configured.
+- Biteship status, waybill, and price webhook events with a configurable shared-secret header. Empty validation requests are accepted; non-empty events are rejected unless the webhook secret is configured.
+- Duplicate webhook deliveries are ignored using `X-Biteship-Delivery-Id`; actual courier shipping price is recorded separately from the customer checkout total for reconciliation.
 
 Required environment values include `BITESHIP_API_KEY`, `BITESHIP_ORIGIN_POSTAL_CODE`, origin contact name/phone/address, parcel default weight/dimensions, and `BITESHIP_WEBHOOK_SECRET`. Configure the webhook URL as `https://<backend-domain>/api/webhooks/biteship` and set the same custom header name/value in the Biteship dashboard as in the backend environment. The test/live mode is selected by the API key. Biteship states that the API key alone does not activate the live Order API; the merchant must request activation. See the [authentication guide](https://biteship.com/id/docs/api/authentication), [Rates API](https://biteship.com/id/docs/api/rates/retrieve), [Order API](https://biteship.com/id/docs/api/orders/create), and [webhook guide](https://biteship.com/id/docs/api/webhook/overview).
 
