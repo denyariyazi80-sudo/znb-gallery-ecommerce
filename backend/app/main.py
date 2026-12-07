@@ -443,6 +443,7 @@ def create_order(
         quantities[item.product_id] = quantities.get(item.product_id, 0) + item.quantity
 
     order_items: list[OrderItem] = []
+    transaction_movements: list[InventoryMovement] = []
     subtotal = 0
     try:
         products: dict[int, Product] = {}
@@ -459,6 +460,15 @@ def create_order(
                 if reservation.rowcount != 1:
                     db.refresh(product)
                     raise HTTPException(status_code=409, detail=f"Stok {product.name} tidak mencukupi. Sisa stok: {product.stock}.")
+                stock_after = db.scalar(select(Product.stock).where(Product.id == product_id))
+                movement = InventoryMovement(
+                    product_id=product_id, movement_type="sale", quantity_delta=-quantity,
+                    stock_before=int(stock_after) + quantity, stock_after=int(stock_after),
+                    reference_type="order", reference_id="pending",
+                    notes="Reservasi stok saat checkout",
+                )
+                db.add(movement)
+                transaction_movements.append(movement)
             products[product_id] = db.scalar(
                 select(Product).where(Product.id == product_id).execution_options(populate_existing=True)
             )
@@ -481,7 +491,7 @@ def create_order(
                     db.refresh(selected_variant)
                     raise HTTPException(status_code=409, detail=f"Stok varian {product.name} ({item.size}/{item.color}) tidak mencukupi.")
                 variant_stock_after = db.scalar(select(ProductVariant.stock).where(ProductVariant.id == selected_variant.id))
-                db.add(InventoryMovement(
+                movement = InventoryMovement(
                     product_id=product.id,
                     variant_id=selected_variant.id,
                     movement_type="sale",
@@ -491,7 +501,9 @@ def create_order(
                     reference_type="order",
                     reference_id="pending",
                     notes="Reservasi stok saat checkout",
-                ))
+                )
+                db.add(movement)
+                transaction_movements.append(movement)
                 aggregate_reservation = db.execute(
                     update(Product).where(Product.id == product.id, Product.stock >= item.quantity)
                     .values(stock=Product.stock - item.quantity)
@@ -501,17 +513,6 @@ def create_order(
                 unit_price = selected_variant.price_override if selected_variant.price_override is not None else product.price
             else:
                 unit_price = product.price
-                legacy_stock_after = db.scalar(select(Product.stock).where(Product.id == product.id))
-                db.add(InventoryMovement(
-                    product_id=product.id,
-                    movement_type="sale",
-                    quantity_delta=-item.quantity,
-                    stock_before=int(legacy_stock_after) + item.quantity,
-                    stock_after=int(legacy_stock_after),
-                    reference_type="order",
-                    reference_id="pending",
-                    notes="Reservasi stok saat checkout",
-                ))
             line_total = unit_price * item.quantity
             subtotal += line_total
             order_items.append(OrderItem(
@@ -576,11 +577,7 @@ def create_order(
         )
         db.add(order)
         db.flush()
-        for movement in db.scalars(select(InventoryMovement).where(
-            InventoryMovement.reference_type == "order",
-            InventoryMovement.reference_id == "pending",
-        )).all():
-            # Only attach movements created in this transaction to this order.
+        for movement in transaction_movements:
             movement.reference_id = order.order_number
         if shipping_quote:
             shipping_quote.used_by_order_number = order.order_number
