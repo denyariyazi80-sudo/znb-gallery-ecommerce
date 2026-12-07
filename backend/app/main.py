@@ -1413,7 +1413,7 @@ def customer_game_status(customer: Customer = Depends(get_current_customer), db:
 
 @app.post("/api/games/daily-checkin")
 def daily_checkin(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
-    today = date.today()
+    today = jakarta_today()
     existing = db.scalar(select(GameActivity).where(
         GameActivity.customer_id == customer.id,
         GameActivity.game_key == "daily_checkin",
@@ -1438,7 +1438,7 @@ class QuizAnswerInput(BaseModel):
 
 @app.post("/api/games/daily-quiz")
 def daily_quiz(payload: QuizAnswerInput, customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
-    today = date.today()
+    today = jakarta_today()
     existing = db.scalar(select(GameActivity).where(
         GameActivity.customer_id == customer.id,
         GameActivity.game_key == "daily_quiz",
@@ -1462,7 +1462,7 @@ def daily_quiz(payload: QuizAnswerInput, customer: Customer = Depends(get_curren
 
 @app.post("/api/games/lucky-spin")
 def lucky_spin(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
-    today = date.today()
+    today = jakarta_today()
     existing = db.scalar(select(GameActivity).where(
         GameActivity.customer_id == customer.id,
         GameActivity.game_key == "lucky_spin",
