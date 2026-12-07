@@ -405,9 +405,34 @@ def create_order(
                 line_total=line_total,
             ))
 
+        reward_redemption = None
+        discount_amount = 0
+        if payload.reward_code:
+            if not customer:
+                raise HTTPException(status_code=401, detail="Login diperlukan untuk menggunakan kode reward.")
+            reward_redemption = db.scalar(
+                select(RewardRedemption).where(
+                    RewardRedemption.code == payload.reward_code.strip().upper(),
+                    RewardRedemption.customer_id == customer.id,
+                    RewardRedemption.status == "active",
+                )
+            )
+            if not reward_redemption:
+                raise HTTPException(status_code=404, detail="Kode reward tidak ditemukan atau sudah digunakan.")
+            reward_expiry = reward_redemption.expires_at
+            if reward_expiry.tzinfo is None:
+                reward_expiry = reward_expiry.replace(tzinfo=timezone.utc)
+            if reward_expiry <= datetime.now(timezone.utc):
+                raise HTTPException(status_code=409, detail="Kode reward sudah kedaluwarsa.")
+            discount_amount = min(reward_redemption.discount_value, subtotal)
+        order_number = "ZNB-" + datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + secrets.token_hex(6).upper()
+        if reward_redemption:
+            reward_redemption.status = "applied"
+            reward_redemption.applied_order_number = order_number
+
         order = Order(
             customer_id=customer.id if customer else None,
-            order_number="ZNB-" + datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + secrets.token_hex(6).upper(),
+            order_number=order_number,
             idempotency_key=payload.idempotency_key,
             customer_name=payload.customer_name,
             customer_phone=payload.customer_phone,
@@ -415,8 +440,10 @@ def create_order(
             shipping_address=payload.shipping_address,
             customer_notes=payload.customer_notes,
             subtotal=subtotal,
+            discount_amount=discount_amount,
+            reward_code=reward_redemption.code if reward_redemption else None,
             shipping_cost=shipping_quote.price if shipping_quote else 0,
-            total=subtotal + (shipping_quote.price if shipping_quote else 0),
+            total=subtotal - discount_amount + (shipping_quote.price if shipping_quote else 0),
             shipping_courier=shipping_quote.courier_name if shipping_quote else None,
             shipping_service=shipping_quote.service_name if shipping_quote else None,
             shipping_status="awaiting_booking" if shipping_quote else None,
