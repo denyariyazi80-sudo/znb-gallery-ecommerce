@@ -62,6 +62,15 @@ export default function App() {
       .then(data => { setMember(data); localStorage.setItem('znb-customer', JSON.stringify(data)); })
       .catch(() => { setCustomerToken(''); setMember(null); localStorage.removeItem('znb-customer-token'); localStorage.removeItem('znb-customer'); });
   }, [customerToken]);
+  useEffect(() => {
+    if (!member) return;
+    setCustomer(current => ({
+      ...current,
+      name: current.name || member.full_name || '',
+      phone: current.phone || member.phone || '',
+      email: current.email || member.email || '',
+    }));
+  }, [member]);
   const handleCustomerAuthenticated = (token, profile) => { setCustomerToken(token); setMember(profile); localStorage.setItem('znb-customer-token', token); localStorage.setItem('znb-customer', JSON.stringify(profile)); };
   const handleCustomerLogout = () => { setCustomerToken(''); setMember(null); localStorage.removeItem('znb-customer-token'); localStorage.removeItem('znb-customer'); navigate('beranda'); };
   useEffect(() => { fetch(API_BASE + '/api/products').then((response) => { if (!response.ok) throw new Error('API error'); return response.json(); }).then((items) => setCatalog(items.map((item) => ({ ...item, image: item.image_url || item.image || '' })))).catch(() => {}); }, []);
@@ -181,7 +190,7 @@ export default function App() {
               try {
                 const response = await fetch(API_BASE + '/api/orders', {
                   method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
+                  headers: { 'Content-Type': 'application/json', ...(customerToken ? { Authorization: 'Bearer ' + customerToken } : {}) },
                   body: JSON.stringify({
                     customer_name: customer.name.trim(),
                     customer_phone: customer.phone.trim(),
