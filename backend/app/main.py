@@ -10,7 +10,7 @@ from typing import Any, Generator
 import httpx
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
@@ -1087,3 +1087,258 @@ def midtrans_payment_notification(payload: dict[str, Any], db: Session = Depends
 
     db.commit()
     return {"status": "ok", "order_number": order.order_number, "payment_status": order.payment_status}
+
+
+class ShippingQuoteRequest(BaseModel):
+    destination_postal_code: str = Field(pattern=r"^\d{5}$")
+    items: list[OrderItemInput] = Field(min_length=1, max_length=30)
+    payment_method: str = Field(default="manual_transfer", pattern="^(manual_transfer|qris_manual|midtrans_snap|cod)$")
+
+
+@app.post("/api/shipping/quotes")
+def get_shipping_quotes(payload: ShippingQuoteRequest, db: Session = Depends(get_db)):
+    api_key = os.getenv("BITESHIP_API_KEY", "").strip()
+    origin_postal_code = os.getenv("BITESHIP_ORIGIN_POSTAL_CODE", "").strip()
+    if not api_key or not origin_postal_code:
+        raise HTTPException(status_code=503, detail="Biteship belum dikonfigurasi. API key dan kode pos asal diperlukan.")
+    try:
+        origin_postal = int(origin_postal_code)
+        destination_postal = int(payload.destination_postal_code)
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Kode pos asal atau tujuan tidak valid.")
+
+    products: dict[int, Product] = {}
+    for item in payload.items:
+        product = db.get(Product, item.product_id)
+        if not product:
+            raise HTTPException(status_code=404, detail=f"Produk ID {item.product_id} tidak ditemukan.")
+        if product.stock < item.quantity:
+            raise HTTPException(status_code=409, detail=f"Stok {product.name} tidak mencukupi.")
+        products[item.product_id] = product
+
+    default_weight = max(1, int(os.getenv("BITESHIP_DEFAULT_ITEM_WEIGHT_GRAM", "500")))
+    parcel_items = [
+        {
+            "name": products[item.product_id].name,
+            "description": products[item.product_id].description or products[item.product_id].category,
+            "category": "fashion",
+            "value": products[item.product_id].price,
+            "quantity": item.quantity,
+            "weight": default_weight,
+            "length": int(os.getenv("BITESHIP_DEFAULT_ITEM_LENGTH_CM", "30")),
+            "width": int(os.getenv("BITESHIP_DEFAULT_ITEM_WIDTH_CM", "20")),
+            "height": int(os.getenv("BITESHIP_DEFAULT_ITEM_HEIGHT_CM", "5")),
+        }
+        for item in payload.items
+    ]
+    subtotal = sum(products[item.product_id].price * item.quantity for item in payload.items)
+    couriers = os.getenv("BITESHIP_COURIERS", "jne,jnt,sicepat,anteraja,tiki,pos")
+    request_body: dict[str, Any] = {
+        "origin_postal_code": origin_postal,
+        "destination_postal_code": destination_postal,
+        "couriers": couriers,
+        "items": parcel_items,
+    }
+    if payload.payment_method == "cod":
+        request_body["destination_cash_on_delivery"] = subtotal
+        request_body["destination_cash_on_delivery_type"] = os.getenv("BITESHIP_COD_SETTLEMENT_DAYS", "7_days")
+
+    try:
+        response = httpx.post(
+            "https://api.biteship.com/v1/rates/couriers",
+            json=request_body,
+            headers={"Authorization": api_key, "Content-Type": "application/json"},
+            timeout=20.0,
+        )
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Tidak dapat menghubungi layanan ongkir Biteship.")
+    if response.status_code != 200:
+        try:
+            provider_error = response.json()
+            detail = provider_error.get("error", provider_error.get("message", "Biteship menolak permintaan ongkir."))
+        except ValueError:
+            detail = "Biteship menolak permintaan ongkir."
+        raise HTTPException(status_code=502, detail=str(detail)[:500])
+
+    rates = response.json().get("pricing", [])
+    if not isinstance(rates, list):
+        raise HTTPException(status_code=502, detail="Format respons tarif Biteship tidak valid.")
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(minutes=30)
+    quote_rows = []
+    for rate in rates:
+        if not isinstance(rate, dict) or not rate.get("company") or not rate.get("price"):
+            continue
+        supports_cod = bool(rate.get("available_for_cash_on_delivery", False))
+        if payload.payment_method == "cod" and not supports_cod:
+            continue
+        try:
+            price = int(rate["price"])
+        except (TypeError, ValueError):
+            continue
+        quote = ShippingQuote(
+            id=secrets.token_urlsafe(18),
+            destination_postal_code=payload.destination_postal_code,
+            courier_company=str(rate.get("company") or rate.get("courier_code") or ""),
+            courier_name=str(rate.get("courier_name") or rate.get("company") or ""),
+            courier_type=str(rate.get("type") or rate.get("courier_service_code") or ""),
+            service_name=str(rate.get("courier_service_name") or rate.get("description") or "Reguler"),
+            service_code=str(rate.get("courier_service_code") or rate.get("type") or ""),
+            price=price,
+            duration=str(rate.get("duration") or ""),
+            available_for_cash_on_delivery=supports_cod,
+            expires_at=expires_at,
+        )
+        db.add(quote)
+        quote_rows.append(quote)
+    db.commit()
+    return {
+        "expires_at": expires_at,
+        "quotes": [
+            {
+                "id": quote.id,
+                "courier_company": quote.courier_company,
+                "courier_name": quote.courier_name,
+                "courier_type": quote.courier_type,
+                "service_name": quote.service_name,
+                "service_code": quote.service_code,
+                "price": quote.price,
+                "duration": quote.duration,
+                "available_for_cash_on_delivery": quote.available_for_cash_on_delivery,
+            }
+            for quote in quote_rows
+        ],
+    }
+
+
+@app.post("/api/admin/orders/{order_number}/shipping/book")
+def book_biteship_shipment(
+    order_number: str,
+    db: Session = Depends(get_db),
+    current_admin: str = Depends(get_current_admin),
+):
+    api_key = os.getenv("BITESHIP_API_KEY", "").strip()
+    required_origin = {
+        "origin_contact_name": os.getenv("BITESHIP_ORIGIN_CONTACT_NAME", "").strip(),
+        "origin_contact_phone": os.getenv("BITESHIP_ORIGIN_CONTACT_PHONE", "").strip(),
+        "origin_address": os.getenv("BITESHIP_ORIGIN_ADDRESS", "").strip(),
+        "origin_postal_code": os.getenv("BITESHIP_ORIGIN_POSTAL_CODE", "").strip(),
+    }
+    if not api_key or not all(required_origin.values()):
+        raise HTTPException(status_code=503, detail="Konfigurasi Biteship belum lengkap. Lengkapi API key dan alamat pickup toko.")
+    order = db.scalar(select(Order).where(Order.order_number == order_number))
+    if not order:
+        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
+    if order.biteship_order_id:
+        return {"message": "Pengiriman sudah dibuat.", "biteship_order_id": order.biteship_order_id, "tracking_number": order.tracking_number}
+    if order.payment_method != "cod" and order.payment_status != "paid":
+        raise HTTPException(status_code=409, detail="Pengiriman hanya dapat dibuat setelah pembayaran diterima.")
+    quote = db.get(ShippingQuote, order.shipping_quote_id) if order.shipping_quote_id else None
+    if not quote:
+        raise HTTPException(status_code=409, detail="Pesanan tidak memiliki pilihan kurir Biteship yang valid.")
+
+    default_weight = max(1, int(os.getenv("BITESHIP_DEFAULT_ITEM_WEIGHT_GRAM", "500")))
+    parcel_items = [
+        {
+            "name": item.product_name,
+            "description": f"ZNB Gallery {item.product_name}",
+            "category": "fashion",
+            "value": item.unit_price,
+            "quantity": item.quantity,
+            "weight": default_weight,
+            "length": int(os.getenv("BITESHIP_DEFAULT_ITEM_LENGTH_CM", "30")),
+            "width": int(os.getenv("BITESHIP_DEFAULT_ITEM_WIDTH_CM", "20")),
+            "height": int(os.getenv("BITESHIP_DEFAULT_ITEM_HEIGHT_CM", "5")),
+        }
+        for item in order.items
+    ]
+    request_body: dict[str, Any] = {
+        **required_origin,
+        "destination_contact_name": order.customer_name,
+        "destination_contact_phone": order.customer_phone,
+        "destination_contact_email": order.customer_email or "",
+        "destination_address": order.shipping_address,
+        "destination_postal_code": int(order.destination_postal_code or quote.destination_postal_code),
+        "courier_company": quote.courier_company,
+        "courier_type": quote.courier_type,
+        "delivery_type": "now",
+        "reference_id": order.order_number,
+        "order_note": order.customer_notes or "ZNB Gallery order",
+        "items": parcel_items,
+    }
+    shipper_org = os.getenv("BITESHIP_SHIPPER_ORGANIZATION", "").strip()
+    if shipper_org:
+        request_body["shipper_organization"] = shipper_org
+    if order.payment_method == "cod":
+        request_body["destination_cash_on_delivery"] = order.total
+        request_body["destination_cash_on_delivery_type"] = os.getenv("BITESHIP_COD_SETTLEMENT_DAYS", "7_days")
+
+    try:
+        response = httpx.post(
+            "https://api.biteship.com/v1/orders",
+            json=request_body,
+            headers={"Authorization": api_key, "Content-Type": "application/json"},
+            timeout=25.0,
+        )
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Tidak dapat menghubungi layanan order Biteship.")
+    if response.status_code not in (200, 201):
+        try:
+            provider_error = response.json()
+            detail = provider_error.get("error", provider_error.get("message", "Biteship gagal membuat pengiriman."))
+        except ValueError:
+            detail = "Biteship gagal membuat pengiriman."
+        raise HTTPException(status_code=502, detail=str(detail)[:500])
+
+    result = response.json()
+    courier = result.get("courier") or {}
+    order.biteship_order_id = result.get("id")
+    order.tracking_number = courier.get("waybill_id") or courier.get("tracking_id")
+    order.shipping_courier = courier.get("company") or quote.courier_name
+    order.shipping_status = result.get("status") or "confirmed"
+    order.order_status = "shipped"
+    db.commit()
+    return {
+        "message": "Pengiriman berhasil dibuat di Biteship.",
+        "biteship_order_id": order.biteship_order_id,
+        "tracking_number": order.tracking_number,
+        "shipping_status": order.shipping_status,
+    }
+
+
+@app.post("/api/webhooks/biteship")
+async def biteship_shipping_webhook(request: Request, db: Session = Depends(get_db)):
+    secret = os.getenv("BITESHIP_WEBHOOK_SECRET", "").strip()
+    header_name = os.getenv("BITESHIP_WEBHOOK_HEADER_NAME", "x-biteship-signature").strip().lower()
+    if secret:
+        supplied = request.headers.get(header_name, "")
+        if not hmac.compare_digest(supplied, secret):
+            raise HTTPException(status_code=403, detail="Signature webhook Biteship tidak valid.")
+    raw_body = await request.body()
+    if not raw_body:
+        return {"status": "ok", "message": "Webhook endpoint verified."}
+    try:
+        payload = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Payload webhook Biteship tidak valid.")
+    event = str(payload.get("event", ""))
+    biteship_order_id = str(payload.get("order_id", ""))
+    if not event or not biteship_order_id:
+        return {"status": "ignored"}
+    order = db.scalar(select(Order).where(Order.biteship_order_id == biteship_order_id))
+    if not order:
+        return {"status": "ignored", "reason": "order_not_found"}
+    if event == "order.status":
+        order.shipping_status = str(payload.get("status") or order.shipping_status or "")
+        order.tracking_number = str(payload.get("courier_waybill_id") or order.tracking_number or "") or None
+        status_value = order.shipping_status.lower()
+        if status_value == "delivered":
+            order.order_status = "delivered"
+        elif status_value in {"returned", "rejected", "disposed"}:
+            order.order_status = "returned"
+    elif event == "order.waybill_id":
+        order.tracking_number = str(payload.get("courier_waybill_id") or order.tracking_number or "") or None
+    db.commit()
+    return {"status": "ok", "order_number": order.order_number}
+
+
