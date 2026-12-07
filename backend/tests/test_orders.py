@@ -1021,3 +1021,38 @@ def test_daily_game_activity_uses_jakarta_calendar_date(client, monkeypatch):
     assert status_response.status_code == 200
     assert status_response.json()["date"] == "2099-01-02"
     assert "daily_checkin" in status_response.json()["completed"]
+
+
+def test_game_center_serves_rotating_server_validated_quiz(client, monkeypatch):
+    from datetime import date
+
+    token = client.post(
+        "/api/customers/register",
+        json={
+            "username": "daily_quiz_member",
+            "password": "secure-password-123",
+            "full_name": "Daily Quiz Member",
+            "phone": "081234567890",
+        },
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    monkeypatch.setattr(main, "jakarta_today", lambda: date(2000, 1, 1))
+    game_status = client.get("/api/games/me", headers=headers)
+    assert game_status.status_code == 200
+    quiz = game_status.json()["quiz"]
+    assert quiz["id"] == "modest-01"
+    assert len(quiz["options"]) == 3
+    stale = client.post(
+        "/api/games/daily-quiz",
+        headers=headers,
+        json={"answer": "hijab", "question_id": "modest-05"},
+    )
+    assert stale.status_code == 409
+    answer = client.post(
+        "/api/games/daily-quiz",
+        headers=headers,
+        json={"answer": "hijab", "question_id": quiz["id"]},
+    )
+    assert answer.status_code == 200
+    assert answer.json()["correct"] is True
+    assert answer.json()["points_awarded"] == 10
