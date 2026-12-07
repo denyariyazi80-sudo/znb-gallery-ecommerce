@@ -1074,3 +1074,28 @@ def test_production_mode_rejects_ephemeral_sqlite_database():
     )
     assert result.returncode != 0
     assert "Production wajib menggunakan DATABASE_URL PostgreSQL" in result.stderr
+
+
+def test_production_mode_requires_strong_jwt_secret_and_admin_credentials():
+    import os
+    import subprocess
+
+    environment = os.environ.copy()
+    environment.update({
+        "APP_ENV": "production",
+        "DATABASE_URL": "postgresql+psycopg://znb:test@127.0.0.1:5432/znb",
+        "AUTO_CREATE_TABLES": "false",
+        "ADMIN_USERNAME": "znb-admin",
+        "ADMIN_PASSWORD_HASH": "configured-hash-placeholder",
+        "JWT_SECRET_KEY": "too-short",
+        "CORS_ORIGINS": "https://store.example",
+    })
+    result = subprocess.run(
+        [sys.executable, "-c", "import app.main"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=environment,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "JWT_SECRET_KEY production wajib memiliki minimal 32 karakter acak" in result.stderr
