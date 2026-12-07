@@ -72,7 +72,7 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi databa
 - Login admin berbasis JWT dan pengelolaan produk (tambah, edit, hapus).
 - Dashboard pesanan, status pembayaran, status pesanan, ekspedisi, nomor resi, dan ongkos kirim.
 - Biteship Rates API untuk cek ongkir berdasarkan kode pos, pemilihan layanan, dan filter kurir COD.
-- Booking pengiriman Biteship dari dashboard admin serta webhook status dan waybill dengan header secret.
+- Booking pengiriman Biteship dari dashboard admin serta webhook status, waybill, dan penyesuaian ongkir dengan header secret dan deduplikasi delivery ID.
 - Pengembalian stok ketika pesanan yang memenuhi syarat dibatalkan.
 
 ## Catatan akun pelanggan dan Game Center
@@ -87,7 +87,7 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi databa
 - Integrasi source code Midtrans Snap sudah tersedia. Pembayaran online belum live sampai `MIDTRANS_SERVER_KEY`, mode sandbox/production, metode pembayaran merchant, dan URL webhook/redirect dikonfigurasi serta diuji.
 - Integrasi source code Biteship untuk rate quotes, booking order, COD service filter, dan webhook tracking sudah tersedia. Aktivasi Order API dan pengujian sandbox/live dengan akun ZNB Gallery masih diperlukan.
 - Cetak label/airway bill otomatis belum ditambahkan; admin dapat menggunakan data order dan waybill dari Biteship.
-- Migrasi Alembic sampai `0007_loyalty_rewards` mencakup akun pelanggan, transaksi poin, aktivitas game, relasi pesanan, dan sesi pembayaran. Migrasi database produksi tetap harus diuji dan dijalankan secara terkontrol; backup dan uji pemulihan wajib dilakukan.
+- Migrasi Alembic sampai `0008_biteship_webhook_events` mencakup akun pelanggan, transaksi poin, aktivitas game, relasi pesanan, dan sesi pembayaran. Migrasi database produksi tetap harus diuji dan dijalankan secara terkontrol; backup dan uji pemulihan wajib dilakukan.
 - Token admin saat ini disimpan di localStorage; untuk produksi, pertimbangkan sesi cookie HttpOnly/Secure/SameSite dan mitigasi XSS.
 - SQLite hanya untuk pengembangan. Backend sudah menyiapkan driver PostgreSQL; produksi tetap memerlukan database persisten terkelola, backup otomatis, dan uji pemulihan.
 - Nomor WhatsApp resmi, rekening, akun QRIS, kredensial payment gateway, serta akun ekspedisi milik ZNB Gallery harus dikonfigurasi oleh pemilik toko; jangan menaruh secret di source code.
