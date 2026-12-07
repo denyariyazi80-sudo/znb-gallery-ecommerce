@@ -280,6 +280,32 @@ def admin_me(current_admin: str = Depends(get_current_admin)):
     return {"username": current_admin, "role": "admin"}
 
 
+def get_optional_customer(
+    token: str | None = Depends(optional_oauth2_scheme),
+    db: Session = Depends(get_db),
+):
+    if not token:
+        return None
+    require_customer_auth_configuration()
+    unauthorized = HTTPException(
+        status_code=401,
+        detail="Sesi pelanggan tidak valid atau sudah kedaluwarsa.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
+        subject = payload.get("sub", "")
+        if not isinstance(subject, str) or not subject.startswith("customer:"):
+            raise unauthorized
+        customer_id = int(subject.split(":", 1)[1])
+    except (JWTError, ValueError, TypeError):
+        raise unauthorized
+    customer = db.get(Customer, customer_id)
+    if not customer or not customer.is_active:
+        raise unauthorized
+    return customer
+
+
 @app.post("/api/orders", response_model=OrderOutput, status_code=status.HTTP_201_CREATED)
 def create_order(
     payload: OrderCreateInput,
@@ -621,32 +647,6 @@ class CustomerTokenOutput(BaseModel):
 
 def jakarta_today() -> date:
     return datetime.now(ZoneInfo('Asia/Jakarta')).date()
-
-
-def get_optional_customer(
-    token: str | None = Depends(optional_oauth2_scheme),
-    db: Session = Depends(get_db),
-):
-    if not token:
-        return None
-    require_customer_auth_configuration()
-    unauthorized = HTTPException(
-        status_code=401,
-        detail="Sesi pelanggan tidak valid atau sudah kedaluwarsa.",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    try:
-        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
-        subject = payload.get("sub", "")
-        if not isinstance(subject, str) or not subject.startswith("customer:"):
-            raise unauthorized
-        customer_id = int(subject.split(":", 1)[1])
-    except (JWTError, ValueError, TypeError):
-        raise unauthorized
-    customer = db.get(Customer, customer_id)
-    if not customer or not customer.is_active:
-        raise unauthorized
-    return customer
 
 
 def require_customer_auth_configuration() -> None:
