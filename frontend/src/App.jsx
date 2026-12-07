@@ -11,6 +11,12 @@ const initialProducts = [
   { id: 4, name: 'Set Muslimah', category: 'Setelan Muslimah', price: 349000, tag: 'KOLEKSI PILIHAN', image: 'https://mersicosmetics.com/cdn/shop/articles/how-to-dress-modestly-and-fashionably-a-guide-for-muslim-women-689408.jpg?v=1730383226&width=1500' },
 ];
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const BANK_NAME = import.meta.env.VITE_BANK_NAME || '';
+const BANK_ACCOUNT_NUMBER = import.meta.env.VITE_BANK_ACCOUNT_NUMBER || '';
+const BANK_ACCOUNT_NAME = import.meta.env.VITE_BANK_ACCOUNT_NAME || '';
+const QRIS_IMAGE_URL = import.meta.env.VITE_QRIS_IMAGE_URL || '';
+const STORE_WHATSAPP = (import.meta.env.VITE_STORE_WHATSAPP || '').replace(/\D/g, '');
+
 const money = (value) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value);
 const routeFromPath = () => {
   const path = window.location.pathname.replace(/\/$/, '') || '/';
@@ -209,7 +215,10 @@ export default function App() {
             <p>Ongkos kirim: <strong>{money(completedOrder.shipping_cost)}</strong></p>
             <p>Total: <strong>{money(completedOrder.total)}</strong></p>
             <p>Metode pembayaran: <strong>{completedOrder.payment_method === 'cod' ? 'Bayar di tempat (COD)' : completedOrder.payment_method === 'midtrans_snap' ? 'Midtrans online' : completedOrder.payment_method === 'qris_manual' ? 'QRIS manual' : 'Transfer bank manual'}</strong></p>
-            <p>Status: Menunggu konfirmasi toko. Tim ZNB Gallery akan menghubungi melalui WhatsApp.</p>
+            {completedOrder.payment_method === 'manual_transfer' && (BANK_NAME && BANK_ACCOUNT_NUMBER && BANK_ACCOUNT_NAME ? <div className="agent-panel" style={{ margin: '20px 0', textAlign: 'left' }}><h3>Instruksi transfer bank</h3><p>Bank: <strong>{BANK_NAME}</strong></p><p>Nomor rekening: <strong>{BANK_ACCOUNT_NUMBER}</strong></p><p>Atas nama: <strong>{BANK_ACCOUNT_NAME}</strong></p><button type="button" onClick={() => navigator.clipboard?.writeText(BANK_ACCOUNT_NUMBER)}>SALIN NOMOR REKENING</button><p className="detail-note">Transfer sesuai total pesanan dan kirim bukti pembayaran ke admin untuk verifikasi.</p></div> : <p className="detail-note">Instruksi rekening akan dikirim oleh tim ZNB Gallery melalui WhatsApp.</p>)}
+            {completedOrder.payment_method === 'qris_manual' && (QRIS_IMAGE_URL ? <div className="agent-panel" style={{ margin: '20px 0' }}><h3>Scan QRIS ZNB Gallery</h3><img src={QRIS_IMAGE_URL} alt="QRIS pembayaran ZNB Gallery" style={{ width: 'min(100%, 320px)', height: 'auto', margin: '12px auto', display: 'block' }} /><p className="detail-note">Bayar sesuai total pesanan, lalu kirim bukti pembayaran untuk verifikasi admin.</p></div> : <p className="detail-note">QRIS akan dikirim oleh tim ZNB Gallery melalui WhatsApp.</p>)}
+            {STORE_WHATSAPP && <a className="dark-cta" href={'https://wa.me/' + STORE_WHATSAPP + '?text=' + encodeURIComponent('Halo ZNB Gallery, saya ingin konfirmasi pesanan ' + completedOrder.order_number + '.') } target="_blank" rel="noreferrer">KONFIRMASI VIA WHATSAPP</a>}
+            <p>Status: Menunggu konfirmasi toko. Pesanan baru diproses setelah pembayaran diverifikasi atau COD dikonfirmasi.</p>
             <button className="dark-cta" onClick={() => { setCompletedOrder(null); setCustomer({ name: '', phone: '', email: '', address: '', postalCode: '', notes: '' }); navigate('koleksi'); }}>LANJUT BELANJA <ArrowRight size={16} /></button>
           </div> : cart.length === 0 ? <div className="empty-cart"><h2>Keranjang masih kosong</h2><button className="dark-cta" onClick={() => navigate('koleksi')}>MULAI BELANJA</button></div> : <div className="checkout-layout">
             <form className="checkout-form" onSubmit={async (event) => {
