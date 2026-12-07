@@ -84,6 +84,40 @@ def checkout_payload(product_id, quantity=2, payment_method="cod"):
     }
 
 
+def create_shipping_quote(client, product, monkeypatch, payment_method="midtrans_snap"):
+    monkeypatch.setenv("BITESHIP_API_KEY", "biteship_test_unit_key")
+    monkeypatch.setenv("BITESHIP_ORIGIN_POSTAL_CODE", "40553")
+
+    class FakeRates:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"pricing": [{
+                "company": "jne",
+                "courier_name": "JNE",
+                "type": "reg",
+                "courier_service_name": "Reguler",
+                "courier_service_code": "reg",
+                "price": 18000,
+                "duration": "2 - 3 days",
+                "available_for_cash_on_delivery": True,
+            }]}
+
+    monkeypatch.setattr(main.httpx, "post", lambda *args, **kwargs: FakeRates())
+    response = client.post(
+        "/api/shipping/quotes",
+        json={
+            "destination_postal_code": "40123",
+            "payment_method": payment_method,
+            "items": [{"product_id": product["id"], "quantity": 1}],
+        },
+    )
+    assert response.status_code == 200
+    return response.json()["quotes"][0]
+
+
+
 def test_checkout_uses_server_price_and_deducts_stock(client):
     product, _ = create_product(client, stock=5, price=125000)
     response = client.post("/api/orders", json=checkout_payload(product["id"], quantity=2))
@@ -344,10 +378,12 @@ def test_authenticated_customer_order_is_linked_to_account_history(client):
 def test_midtrans_notification_verifies_signature_and_marks_order_paid(client, monkeypatch):
     monkeypatch.setenv("MIDTRANS_SERVER_KEY", "unit-test-midtrans-server-key")
     product, _ = create_product(client)
-    order = client.post(
-        "/api/orders",
-        json=checkout_payload(product["id"], payment_method="midtrans_snap"),
-    ).json()
+    quote = create_shipping_quote(client, product, monkeypatch)
+    order_payload = checkout_payload(product["id"], quantity=1, payment_method="midtrans_snap")
+    order_payload.update({"shipping_quote_id": quote["id"], "destination_postal_code": "40123"})
+    order_response = client.post("/api/orders", json=order_payload)
+    assert order_response.status_code == 201
+    order = order_response.json()
     payload = {
         "order_id": order["order_number"],
         "status_code": "200",
@@ -382,10 +418,12 @@ def test_midtrans_notification_rejects_invalid_signature(client, monkeypatch):
 def test_midtrans_snap_session_is_created_and_reused(client, monkeypatch):
     monkeypatch.setenv("MIDTRANS_SERVER_KEY", "unit-test-midtrans-server-key")
     product, _ = create_product(client)
-    order = client.post(
-        "/api/orders",
-        json=checkout_payload(product["id"], payment_method="midtrans_snap"),
-    ).json()
+    quote = create_shipping_quote(client, product, monkeypatch)
+    order_payload = checkout_payload(product["id"], quantity=1, payment_method="midtrans_snap")
+    order_payload.update({"shipping_quote_id": quote["id"], "destination_postal_code": "40123"})
+    order_response = client.post("/api/orders", json=order_payload)
+    assert order_response.status_code == 201
+    order = order_response.json()
 
     class FakeResponse:
         status_code = 201
