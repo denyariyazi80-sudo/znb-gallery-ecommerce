@@ -1,4 +1,5 @@
 import os
+import hashlib
 import sys
 from pathlib import Path
 
@@ -338,3 +339,68 @@ def test_authenticated_customer_order_is_linked_to_account_history(client):
     assert history.status_code == 200
     assert len(history.json()) == 1
     assert history.json()[0]["order_number"] == order_response.json()["order_number"]
+
+
+def test_midtrans_notification_verifies_signature_and_marks_order_paid(client, monkeypatch):
+    monkeypatch.setenv("MIDTRANS_SERVER_KEY", "unit-test-midtrans-server-key")
+    product, _ = create_product(client)
+    order = client.post(
+        "/api/orders",
+        json=checkout_payload(product["id"], payment_method="midtrans_snap"),
+    ).json()
+    payload = {
+        "order_id": order["order_number"],
+        "status_code": "200",
+        "gross_amount": f"{order['total']}.00",
+        "transaction_status": "settlement",
+        "fraud_status": "accept",
+    }
+    source = (
+        payload["order_id"] + payload["status_code"] +
+        payload["gross_amount"] + "unit-test-midtrans-server-key"
+    )
+    payload["signature_key"] = hashlib.sha512(source.encode("utf-8")).hexdigest()
+
+    response = client.post("/api/payments/midtrans/notification", json=payload)
+    assert response.status_code == 200
+    assert response.json()["payment_status"] == "paid"
+
+
+def test_midtrans_notification_rejects_invalid_signature(client, monkeypatch):
+    monkeypatch.setenv("MIDTRANS_SERVER_KEY", "unit-test-midtrans-server-key")
+    payload = {
+        "order_id": "ZNB-INVALID",
+        "status_code": "200",
+        "gross_amount": "10000.00",
+        "transaction_status": "settlement",
+        "signature_key": "invalid",
+    }
+    response = client.post("/api/payments/midtrans/notification", json=payload)
+    assert response.status_code == 403
+
+
+def test_midtrans_snap_session_is_created_and_reused(client, monkeypatch):
+    monkeypatch.setenv("MIDTRANS_SERVER_KEY", "unit-test-midtrans-server-key")
+    product, _ = create_product(client)
+    order = client.post(
+        "/api/orders",
+        json=checkout_payload(product["id"], payment_method="midtrans_snap"),
+    ).json()
+
+    class FakeResponse:
+        status_code = 201
+
+        @staticmethod
+        def json():
+            return {"token": "snap-test-token", "redirect_url": "https://payment.test/snap"}
+
+    calls = []
+    monkeypatch.setattr(main.httpx, "post", lambda *args, **kwargs: (calls.append(kwargs) or FakeResponse()))
+    url = f"/api/payments/midtrans/{order['order_number']}/snap"
+    first = client.post(url, json={"phone": "081234567890"})
+    second = client.post(url, json={"phone": "081234567890"})
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["redirect_url"] == "https://payment.test/snap"
+    assert len(calls) == 1
