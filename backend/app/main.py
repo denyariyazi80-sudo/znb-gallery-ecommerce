@@ -1307,6 +1307,8 @@ def book_biteship_shipment(
         return {"message": "Pengiriman sudah dibuat.", "biteship_order_id": order.biteship_order_id, "tracking_number": order.tracking_number}
     if order.payment_method != "cod" and order.payment_status != "paid":
         raise HTTPException(status_code=409, detail="Pengiriman hanya dapat dibuat setelah pembayaran diterima.")
+    if order.order_status != "processing":
+        raise HTTPException(status_code=409, detail="Ubah status pesanan menjadi processing sebelum membuat pengiriman.")
     quote = db.get(ShippingQuote, order.shipping_quote_id) if order.shipping_quote_id else None
     if not quote:
         raise HTTPException(status_code=409, detail="Pesanan tidak memiliki pilihan kurir Biteship yang valid.")
