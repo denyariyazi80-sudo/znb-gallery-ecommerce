@@ -311,3 +311,30 @@ def test_shipping_details_cannot_change_after_order_is_shipped(client):
         json={"shipping_courier": "SiCepat", "tracking_number": "SICEPAT98765"},
     )
     assert changed.status_code == 409
+
+
+def test_authenticated_customer_order_is_linked_to_account_history(client):
+    product, _ = create_product(client)
+    registration = client.post(
+        "/api/customers/register",
+        json={
+            "username": "buyer_history",
+            "password": "secure-password-123",
+            "full_name": "Buyer History",
+            "phone": "081234567890",
+            "email": "buyer@example.test",
+        },
+    )
+    assert registration.status_code == 201
+    headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
+    order_response = client.post(
+        "/api/orders",
+        headers=headers,
+        json=checkout_payload(product["id"], quantity=1),
+    )
+    assert order_response.status_code == 201
+
+    history = client.get("/api/customers/me/orders", headers=headers)
+    assert history.status_code == 200
+    assert len(history.json()) == 1
+    assert history.json()[0]["order_number"] == order_response.json()["order_number"]
