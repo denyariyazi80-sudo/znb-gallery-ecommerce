@@ -990,3 +990,12 @@ def test_admin_sales_report_aggregates_paid_orders_and_filters_dates(client):
         headers=headers,
     )
     assert invalid_range.status_code == 422
+
+
+def test_readiness_endpoint_checks_database_and_security_headers(client):
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ready", "database": "connected"}
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
