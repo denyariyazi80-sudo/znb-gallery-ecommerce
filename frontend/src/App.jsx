@@ -32,6 +32,7 @@ export default function App() {
   const [loadingShipping, setLoadingShipping] = useState(false);
   const [shippingError, setShippingError] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cod');
+  const [rewardCode, setRewardCode] = useState('');
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [completedOrder, setCompletedOrder] = useState(null);
   const [selectedSize, setSelectedSize] = useState('');
@@ -193,6 +194,9 @@ export default function App() {
           {completedOrder ? <div className="empty-cart">
             <h2>Pesanan berhasil dibuat</h2>
             <p>Nomor pesanan: <strong>{completedOrder.order_number}</strong></p>
+            <p>Subtotal: <strong>{money(completedOrder.subtotal)}</strong></p>
+            {completedOrder.discount_amount > 0 && <p>Diskon reward: <strong>-{money(completedOrder.discount_amount)}</strong></p>}
+            <p>Ongkos kirim: <strong>{money(completedOrder.shipping_cost)}</strong></p>
             <p>Total: <strong>{money(completedOrder.total)}</strong></p>
             <p>Metode pembayaran: <strong>{completedOrder.payment_method === 'cod' ? 'Bayar di tempat (COD)' : completedOrder.payment_method === 'midtrans_snap' ? 'Midtrans online' : completedOrder.payment_method === 'qris_manual' ? 'QRIS manual' : 'Transfer bank manual'}</strong></p>
             <p>Status: Menunggu konfirmasi toko. Tim ZNB Gallery akan menghubungi melalui WhatsApp.</p>
@@ -221,6 +225,7 @@ export default function App() {
                     payment_method: paymentMethod,
                     shipping_quote_id: selectedShippingQuote || null,
                     destination_postal_code: customer.postalCode || null,
+                    reward_code: rewardCode.trim() || null,
                     idempotency_key: checkoutKey,
                     items: cart.map((item) => ({ product_id: Number(item.id), quantity: Number(item.quantity), size: item.size || null, color: item.color || null }))
                   })
@@ -258,6 +263,7 @@ export default function App() {
               {shippingError && <p className="tracking-error" role="alert">{shippingError}</p>}
               {shippingQuotes.length > 0 && <div className="shipping-options"><b>Pilih layanan pengiriman</b>{shippingQuotes.map(quote => <label key={quote.id} className="shipping-option"><input type="radio" name="shippingQuote" checked={selectedShippingQuote === quote.id} onChange={() => setSelectedShippingQuote(quote.id)} /><span><strong>{quote.courier_name} · {quote.service_name}</strong><small>{quote.duration || "Estimasi mengikuti kurir"}</small></span><b>{money(quote.price)}</b></label>)}</div>}
               <label>Catatan pesanan (opsional)<textarea rows="2" value={customer.notes} onChange={(event) => setCustomer({ ...customer, notes: event.target.value })} placeholder="Catatan tambahan" /></label>
+              <label>Kode reward / kupon (opsional)<input maxLength="40" value={rewardCode} onChange={(event) => setRewardCode(event.target.value.toUpperCase())} placeholder="Contoh: ZNB-AB12CD34" /></label>
               <label>Metode pembayaran<select value={paymentMethod} onChange={(event) => { setPaymentMethod(event.target.value); setShippingQuotes([]); setSelectedShippingQuote(""); setShippingError(""); }}><option value="cod">Bayar di tempat (COD)</option><option value="manual_transfer">Transfer bank (konfirmasi manual)</option><option value="qris_manual">QRIS manual (konfirmasi manual)</option><option value="midtrans_snap">Pembayaran online: QRIS, transfer bank, e-wallet</option></select></label>
               <button className="dark-cta" type="submit" disabled={submittingOrder}>{submittingOrder ? 'MEMPROSES PESANAN...' : 'BUAT PESANAN'} <ArrowRight size={15} /></button>
               <p className="detail-note">Ongkir dihitung berdasarkan kode pos dan layanan kurir yang tersedia. Pembayaran online akan diarahkan ke Midtrans apabila akun merchant sudah dikonfigurasi.</p>
@@ -283,6 +289,7 @@ export default function App() {
             <p>Status pembayaran: <strong>{trackingResult.payment_status}</strong></p>
             <p>Metode pembayaran: <strong>{trackingResult.payment_method === 'cod' ? 'COD' : trackingResult.payment_method === 'midtrans_snap' ? 'Midtrans online' : trackingResult.payment_method === 'qris_manual' ? 'QRIS manual' : 'Transfer bank manual'}</strong></p>
             <p>Subtotal: <strong>{money(trackingResult.subtotal)}</strong></p>
+            {trackingResult.discount_amount > 0 && <p>Diskon reward: <strong>-{money(trackingResult.discount_amount)}</strong></p>
             <p>Ongkos kirim: <strong>{money(trackingResult.shipping_cost)}</strong></p>
             <p>Total: <strong>{money(trackingResult.total)}</strong></p>
             <p>Ekspedisi: <strong>{trackingResult.shipping_courier || 'Belum ditentukan'} {trackingResult.shipping_service || ''}</strong></p>
