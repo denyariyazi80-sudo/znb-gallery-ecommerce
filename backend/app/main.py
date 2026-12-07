@@ -786,6 +786,49 @@ def delete_product(
     return None
 
 
+@app.get("/api/admin/inventory")
+def admin_inventory(
+    low_stock_threshold: int = Query(default=5, ge=0, le=1000),
+    db: Session = Depends(get_db),
+    current_admin: str = Depends(get_current_admin),
+):
+    products = db.scalars(select(Product).order_by(Product.name.asc())).all()
+    low_stock = []
+    for product in products:
+        active_variants = [variant for variant in product.variants if variant.is_active]
+        if active_variants:
+            low_variants = [
+                {
+                    "sku": variant.sku,
+                    "size": variant.size,
+                    "color": variant.color,
+                    "stock": variant.stock,
+                }
+                for variant in active_variants
+                if variant.stock <= low_stock_threshold
+            ]
+            if low_variants:
+                low_stock.append({
+                    "product_id": product.id,
+                    "name": product.name,
+                    "stock": product.stock,
+                    "low_stock_variants": low_variants,
+                })
+        elif product.stock <= low_stock_threshold:
+            low_stock.append({
+                "product_id": product.id,
+                "name": product.name,
+                "stock": product.stock,
+                "low_stock_variants": [],
+            })
+    return {
+        "total_products": len(products),
+        "total_stock_units": sum(product.stock for product in products),
+        "low_stock_threshold": low_stock_threshold,
+        "low_stock_products": low_stock,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Customer accounts and engagement games
 # ---------------------------------------------------------------------------
