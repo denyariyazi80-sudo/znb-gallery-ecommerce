@@ -2,7 +2,8 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    AUTO_CREATE_TABLES=false
+    AUTO_CREATE_TABLES=false \
+    APP_ENV=production
 
 WORKDIR /app
 
