@@ -876,9 +876,10 @@ def create_product(
         for variant_data in payload.variants:
             variant = ProductVariant(product_id=product.id, sku=(variant_data.sku or "").strip() or "ZNB-" + secrets.token_hex(5).upper(), **variant_data.model_dump(exclude={"sku"}))
             db.add(variant)
+            db.flush()
             if variant_data.stock:
                 db.add(InventoryMovement(
-                    product_id=product.id, variant=variant, movement_type="opening",
+                    product_id=product.id, variant_id=variant.id, movement_type="opening",
                     quantity_delta=variant_data.stock, stock_before=0, stock_after=variant_data.stock,
                     reference_type="product", reference_id=str(product.id),
                     notes="Stok awal saat produk dibuat", created_by=current_admin,
@@ -916,7 +917,6 @@ def update_product(
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     existing_variants = list(product.variants)
     original_product_stock = product.stock
-    original_variant_stock = {variant.id: variant.stock for variant in existing_variants}
     for key, value in payload.model_dump(exclude={"variants"}).items():
         setattr(product, key, value)
 
@@ -952,7 +952,7 @@ def update_product(
                 delta = variant_data.stock - before
                 if delta:
                     db.add(InventoryMovement(
-                        product_id=product.id, variant=variant,
+                        product_id=product.id, variant_id=variant.id,
                         movement_type="restock" if delta > 0 else "adjustment",
                         quantity_delta=delta, stock_before=before, stock_after=variant_data.stock,
                         reference_type="product_edit", reference_id=str(product.id),
@@ -969,9 +969,10 @@ def update_product(
                     is_active=variant_data.is_active,
                 )
                 db.add(new_variant)
+                db.flush()
                 if variant_data.stock:
                     db.add(InventoryMovement(
-                        product_id=product.id, variant=new_variant, movement_type="opening",
+                        product_id=product.id, variant_id=new_variant.id, movement_type="opening",
                         quantity_delta=variant_data.stock, stock_before=0, stock_after=variant_data.stock,
                         reference_type="product_edit", reference_id=str(product.id),
                         notes="SKU baru ditambahkan melalui formulir produk", created_by=current_admin,
