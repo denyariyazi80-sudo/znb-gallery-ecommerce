@@ -778,3 +778,30 @@ def test_pending_order_restock_uses_variant_id_after_variant_option_is_renamed(c
     renamed_variant = product_after["variants"][0]
     assert renamed_variant["stock"] == 4
     assert product_after["stock"] == 4
+
+
+def test_admin_inventory_reports_low_stock_by_sku(client):
+    _, admin_access_token = create_product(client)
+    headers = {"Authorization": f"Bearer {admin_access_token}"}
+    created = client.post(
+        "/api/products",
+        headers=headers,
+        json={
+            "name": "Inventory Alert Test",
+            "category": "Gamis",
+            "price": 199000,
+            "stock": 0,
+            "variants": [
+                {"sku": "ZNB-INV-LOW", "size": "M", "color": "Hitam", "stock": 2, "is_active": True},
+                {"sku": "ZNB-INV-OK", "size": "L", "color": "Mocca", "stock": 9, "is_active": True},
+            ],
+        },
+    )
+    assert created.status_code == 201
+    inventory = client.get("/api/admin/inventory?low_stock_threshold=3", headers=headers)
+    assert inventory.status_code == 200
+    data = inventory.json()
+    assert data["total_products"] == 2
+    assert data["total_stock_units"] == 16
+    low_product = next(item for item in data["low_stock_products"] if item["name"] == "Inventory Alert Test")
+    assert low_product["low_stock_variants"][0]["sku"] == "ZNB-INV-LOW"
