@@ -368,7 +368,11 @@ export default function AdminDashboard() {
         <div className="admin-form-row"><label>Perubahan stok (+ masuk, - koreksi)<input required type="number" value={adjustment.quantity_delta} onChange={e => setAdjustment({ ...adjustment, quantity_delta: e.target.value })} placeholder="Contoh: 10 atau -2" /></label><label>Alasan<input required minLength="3" maxLength="500" value={adjustment.reason} onChange={e => setAdjustment({ ...adjustment, reason: e.target.value })} placeholder="Contoh: Restock pemasok" /></label></div>
         <button className="dark-cta" type="submit" disabled={saving || !adjustment.product_id || !adjustment.quantity_delta || !adjustment.reason.trim()}>{saving ? 'MENYIMPAN...' : 'CATAT PERUBAHAN STOK'} <Package size={15}/></button>
       </form>
-      <div className="admin-product-list">{inventoryMovements.map(row => <article className="admin-order-card" key={row.id}><b>{row.movement_type.replaceAll('_', ' ').toUpperCase()} · {row.quantity_delta > 0 ? '+' : ''}{row.quantity_delta} unit</b><small>Produk #{row.product_id}{row.variant_id ? ' · SKU #' + row.variant_id : ''} · stok {row.stock_before} → {row.stock_after}</small><small>{row.notes} · {row.reference_id || 'Tanpa referensi'}</small><small>{new Date(row.created_at).toLocaleString('id-ID')}</small></article>)}</div>
+      <div className="admin-product-list">{inventoryMovements.map(row => {
+        const movementProduct = products.find(product => product.id === row.product_id);
+        const movementVariant = movementProduct?.variants?.find(variant => variant.id === row.variant_id);
+        return <article className="admin-order-card" key={row.id}><b>{row.movement_type.replaceAll('_', ' ').toUpperCase()} · {row.quantity_delta > 0 ? '+' : ''}{row.quantity_delta} unit</b><small>{movementProduct?.name || 'Produk #' + row.product_id}{movementVariant ? ' · ' + movementVariant.sku + ' · ' + movementVariant.size + '/' + movementVariant.color : ''} · stok {row.stock_before} → {row.stock_after}</small><small>{row.notes} · {row.reference_id || 'Tanpa referensi'}</small><small>{new Date(row.created_at).toLocaleString('id-ID')}</small></article>;
+      })}</div>
       {!inventoryMovements.length && <p className="detail-note">Belum ada riwayat pergerakan stok.</p>}
     </section>
     <div className="admin-columns">
