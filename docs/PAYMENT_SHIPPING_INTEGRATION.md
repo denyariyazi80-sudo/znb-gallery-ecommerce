@@ -7,9 +7,24 @@ This document defines the integration boundary. It does not claim that a provide
 The checkout currently accepts:
 - `manual_transfer`: bank transfer, verified manually by the store.
 - `qris_manual`: QRIS payment, verified manually by the store.
+- `midtrans_snap`: a server-created Midtrans Snap session. Snap displays payment methods enabled for the ZNB Gallery merchant account, such as QRIS, virtual accounts/bank transfer, and e-wallets.
 - `cod`: customer requests cash on delivery; actual COD availability depends on the courier and merchant account.
 
 Every order starts as `pending`. The admin must not mark an order paid until the money has actually been received or the COD collection has been confirmed. The frontend cannot set the paid status.
+
+## Midtrans Snap implementation status
+
+The development branch now includes:
+- Backend Snap transaction creation using the server-side `MIDTRANS_SERVER_KEY`.
+- Sandbox/production endpoint selection using `MIDTRANS_IS_PRODUCTION`.
+- Reuse of an existing payment URL during the session validity window.
+- Midtrans notification endpoint with SHA-512 `signature_key` verification, order-reference matching, and exact amount validation.
+- Payment-state updates only from verified server notifications; browser redirects are not treated as proof of payment.
+- Frontend checkout option that redirects the customer to the Snap payment page.
+
+Required backend environment values: `MIDTRANS_SERVER_KEY`, `MIDTRANS_IS_PRODUCTION`, and `MIDTRANS_FINISH_URL`. Configure the public HTTPS notification endpoint in Midtrans MAP as `/api/payments/midtrans/notification`. Configure the finish URL to the public ZNB Gallery `/lacak-pesanan` page. The customer enters their WhatsApp number to view the order after returning.
+
+The source integration is implemented, but it is not live until ZNB Gallery provides merchant credentials, activates the desired payment channels, configures the public webhook URL, and completes sandbox end-to-end tests. Midtrans Snap obtains the transaction token from the backend and displays its payment page; the merchant's enabled payment methods determine the actual choices shown to customers. See the [Snap integration guide](https://docs.midtrans.com/docs/snap-snap-integration-guide) and [notification verification guide](https://docs.midtrans.com/docs/https-notification-webhooks).
 
 ## Payment gateway architecture
 
@@ -64,4 +79,5 @@ Until a courier is selected and credentials are approved, the current admin-ente
 
 ## Not yet implemented
 
-The repository does not yet contain a live payment gateway adapter, webhook endpoint, courier rate/booking/tracking API, or courier COD settlement integration. These require a provider decision and real merchant credentials. They must not be represented as complete until sandbox and end-to-end tests pass.
+- Biteship courier rate quotation, shipment booking, airway-bill/label generation, tracking webhooks, and COD settlement are not yet integrated. These require the store's pickup address/postal code, parcel weight/dimensions, Biteship API key, and Order API activation.
+- Midtrans production activation and sandbox/live end-to-end verification remain pending merchant credentials and account configuration.
