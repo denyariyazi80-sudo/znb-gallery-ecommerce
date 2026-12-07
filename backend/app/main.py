@@ -330,6 +330,12 @@ def create_order(
     db: Session = Depends(get_db),
     customer = Depends(get_optional_customer),
 ):
+    # Return the original order on a retried request so stock is never reserved twice.
+    if payload.idempotency_key:
+        existing_order = db.scalar(select(Order).where(Order.idempotency_key == payload.idempotency_key))
+        if existing_order:
+            return existing_order
+
     shipping_quote = None
     if payload.shipping_quote_id:
         shipping_quote = db.get(ShippingQuote, payload.shipping_quote_id)
@@ -348,12 +354,6 @@ def create_order(
             raise HTTPException(status_code=409, detail="Kurir ini tidak mendukung COD untuk alamat tujuan.")
     elif os.getenv("BITESHIP_API_KEY", "").strip():
         raise HTTPException(status_code=422, detail="Pilih layanan pengiriman terlebih dahulu dengan mengecek ongkir.")
-
-    # Return the original order on a retried request so stock is never reserved twice.
-    if payload.idempotency_key:
-        existing_order = db.scalar(select(Order).where(Order.idempotency_key == payload.idempotency_key))
-        if existing_order:
-            return existing_order
 
     # Aggregate quantities only for stock validation; preserve each size/color line in the order.
     quantities: dict[int, int] = {}
