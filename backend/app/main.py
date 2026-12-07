@@ -1104,10 +1104,20 @@ def admin_sales_report(
         daily_sales.setdefault(day, {"orders": 0, "revenue": 0})
         daily_sales[day]["orders"] += 1
         daily_sales[day]["revenue"] += order.total
-        for item in order.items:
+        order_items = list(order.items)
+        discount_remaining = order.discount_amount
+        for index, item in enumerate(order_items):
+            if index == len(order_items) - 1:
+                discount_share = discount_remaining
+            elif order.subtotal > 0:
+                discount_share = (order.discount_amount * item.line_total) // order.subtotal
+            else:
+                discount_share = 0
+            discount_remaining -= discount_share
+            net_item_revenue = max(0, item.line_total - discount_share)
             row = top_products.setdefault(item.product_name, {"quantity": 0, "revenue": 0})
             row["quantity"] += item.quantity
-            row["revenue"] += item.line_total
+            row["revenue"] += net_item_revenue
 
     return {
         "date_from": date_from.isoformat() if date_from else None,
