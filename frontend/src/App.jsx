@@ -91,6 +91,12 @@ export default function App() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'Pesanan tidak ditemukan.');
       setTrackingResult(data);
+      if (data.payment_status === 'paid') {
+        localStorage.removeItem('znb-checkout-key');
+        setCart([]);
+      } else if (data.payment_status === 'failed') {
+        localStorage.removeItem('znb-checkout-key');
+      }
     } catch (error) {
       setTrackingError(error.message || 'Tidak dapat menghubungi server.');
     } finally {
