@@ -20,6 +20,7 @@ export default function AdminDashboard() {
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
   const [inventory, setInventory] = useState(null);
+  const [salesReport, setSalesReport] = useState(null);
   const [inventoryMovements, setInventoryMovements] = useState([]);
   const [adjustment, setAdjustment] = useState({ product_id: '', variant_id: '', quantity_delta: '', reason: '' });
   const [ordersLoading, setOrdersLoading] = useState(false);
@@ -55,6 +56,17 @@ export default function AdminDashboard() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'Gagal memuat inventori.');
       setInventory(data);
+    } catch (error) { setMessage(error.message); }
+  };
+
+  const loadSalesReport = async (authToken = token) => {
+    try {
+      const response = await fetch(API_BASE + '/api/admin/reports/sales', {
+        headers: { Authorization: 'Bearer ' + authToken },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Gagal memuat laporan penjualan.');
+      setSalesReport(data);
     } catch (error) { setMessage(error.message); }
   };
 
@@ -188,6 +200,7 @@ export default function AdminDashboard() {
         await loadOrders();
         await loadInventory();
         await loadInventoryMovements();
+        await loadSalesReport();
       } catch {
         localStorage.removeItem('znb-admin-token');
         setToken('');
@@ -219,6 +232,7 @@ export default function AdminDashboard() {
       await loadOrders(data.access_token);
       await loadInventory(data.access_token);
       await loadInventoryMovements(data.access_token);
+      await loadSalesReport(data.access_token);
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -326,6 +340,22 @@ export default function AdminDashboard() {
       <div className="admin-list-heading"><div><p className="eyebrow">INVENTORY CONTROL</p><h2 className="admin-list-title">Ringkasan Inventori</h2></div><button type="button" onClick={() => loadInventory()}><RefreshCw size={14}/> Refresh stok</button></div>
       {inventory ? <><div className="admin-overview"><div><Package/><small>Total produk</small><strong>{inventory.total_products}</strong></div><div><ShoppingBag/><small>Total unit stok</small><strong>{inventory.total_stock_units}</strong></div><div><Bot/><small>Produk perlu perhatian</small><strong>{inventory.low_stock_products.length}</strong></div></div>
       {inventory.low_stock_products.length ? <div className="admin-product-list">{inventory.low_stock_products.map(item => <article className="admin-order-card" key={item.product_id}><b>{item.name}</b><small>Total stok: {item.stock}</small>{item.low_stock_variants.map(variant => <small key={variant.sku}>SKU {variant.sku} · {variant.size}/{variant.color} · Stok {variant.stock}</small>)}</article>)}</div> : <p className="detail-note">Tidak ada stok yang berada di bawah batas minimum 5 unit.</p>}</> : <p className="detail-note">Memuat data inventori...</p>}
+    </section>
+    <section className="agent-panel" style={{ margin: '24px 0' }}>
+      <div className="admin-list-heading"><div><p className="eyebrow">SALES PERFORMANCE</p><h2 className="admin-list-title">Laporan Penjualan</h2></div><button type="button" onClick={() => loadSalesReport()}><RefreshCw size={14}/> Refresh laporan</button></div>
+      {salesReport ? <>
+        <div className="admin-overview">
+          <div><ShoppingBag/><small>Total pesanan</small><strong>{salesReport.order_count}</strong></div>
+          <div><Package/><small>Pesanan lunas</small><strong>{salesReport.paid_order_count}</strong></div>
+          <div><Sparkles/><small>Pendapatan diterima</small><strong>{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(salesReport.gross_paid)}</strong></div>
+        </div>
+        <div className="admin-overview">
+          <div><small>Penjualan produk</small><strong>{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(salesReport.product_revenue)}</strong></div>
+          <div><small>Ongkir dari pesanan lunas</small><strong>{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(salesReport.shipping_revenue)}</strong></div>
+          <div><small>Rata-rata pesanan lunas</small><strong>{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(salesReport.average_order_value)}</strong></div>
+        </div>
+        {salesReport.top_products.length > 0 && <div className="admin-product-list">{salesReport.top_products.slice(0, 5).map(item => <article className="admin-order-card" key={item.product_name}><b>{item.product_name}</b><small>Terjual {item.quantity} unit · {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(item.revenue)}</small></article>)}</div>}
+      </> : <p className="detail-note">Memuat laporan penjualan...</p>}
     </section>
     <section className="agent-panel" style={{ margin: '24px 0' }}>
       <div className="admin-list-heading"><div><p className="eyebrow">STOCK AUDIT</p><h2 className="admin-list-title">Penyesuaian & Riwayat Stok</h2></div><button type="button" onClick={() => loadInventoryMovements()}><RefreshCw size={14}/> Refresh riwayat</button></div>
