@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
@@ -7,6 +7,18 @@ export default function CustomerPortal({ token, customer, onAuthenticated, onLog
   const [form, setForm] = useState({ username: '', password: '', full_name: '', phone: '', email: '' });
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [orders, setOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+
+  useEffect(() => {
+    if (!token) return;
+    setOrdersLoading(true);
+    fetch(API_BASE + '/api/customers/me/orders', { headers: { Authorization: 'Bearer ' + token } })
+      .then(async response => { const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.detail || 'Riwayat pesanan gagal dimuat.'); return data; })
+      .then(setOrders)
+      .catch(error => setMessage(error.message))
+      .finally(() => setOrdersLoading(false));
+  }, [token]);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -39,6 +51,10 @@ export default function CustomerPortal({ token, customer, onAuthenticated, onLog
       <p>Email: <strong>{customer.email || '-'}</strong></p>
       <p>Saldo poin: <strong>{Number(customer.points || 0).toLocaleString('id-ID')} poin</strong></p>
       <p className="detail-note">Poin dapat dikumpulkan melalui Game Center dan akan dikembangkan menjadi reward belanja.</p>
+    </div>
+    <div style={{ marginTop: 36 }}>
+      <p className="eyebrow">ORDER HISTORY</p><h2 className="admin-list-title">Riwayat Pesanan</h2>
+      {ordersLoading ? <p className="page-lead">Memuat riwayat...</p> : orders.length === 0 ? <p className="page-lead">Belum ada pesanan yang terhubung ke akun ini.</p> : <div className="admin-product-list">{orders.map(order => <article className="admin-order-card" key={order.order_number}><b>{order.order_number}</b><small>{new Date(order.created_at).toLocaleString('id-ID')}</small><strong>{Number(order.total).toLocaleString('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 })}</strong><small>Status pesanan: {order.order_status} · Pembayaran: {order.payment_status}</small></article>)}</div>}
     </div>
     <button className="dark-cta" onClick={onLogout}>KELUAR DARI AKUN</button>
   </section>;
