@@ -101,6 +101,7 @@ class Order(Base):
     shipping_quote_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     destination_postal_code: Mapped[str | None] = mapped_column(String(10), nullable=True)
     biteship_order_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    actual_shipping_cost: Mapped[int | None] = mapped_column(Integer, nullable=True)
     tracking_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order", cascade="all, delete-orphan")
@@ -176,6 +177,7 @@ class OrderOutput(BaseModel):
     shipping_quote_id: str | None
     destination_postal_code: str | None
     biteship_order_id: str | None
+    actual_shipping_cost: int | None
     tracking_number: str | None
     created_at: datetime
     items: list[OrderItemOutput]
@@ -702,6 +704,17 @@ class GameActivity(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
+
+
+
+class BiteshipWebhookEvent(Base):
+    __tablename__ = "biteship_webhook_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    delivery_id: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    event: Mapped[str] = mapped_column(String(40), nullable=False)
+    biteship_order_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
 class Reward(Base):
@@ -1404,17 +1417,33 @@ async def biteship_shipping_webhook(request: Request, db: Session = Depends(get_
     biteship_order_id = str(payload.get("order_id", ""))
     if not event or not biteship_order_id:
         return {"status": "ignored"}
+    delivery_id = request.headers.get("x-biteship-delivery-id", "").strip()
+    if delivery_id and db.scalar(select(BiteshipWebhookEvent).where(BiteshipWebhookEvent.delivery_id == delivery_id)):
+        return {"status": "duplicate", "delivery_id": delivery_id}
     order = db.scalar(select(Order).where(Order.biteship_order_id == biteship_order_id))
     if not order:
         return {"status": "ignored", "reason": "order_not_found"}
     if event == "order.status":
         order.shipping_status = str(payload.get("status") or order.shipping_status or "")
         order.tracking_number = str(payload.get("courier_waybill_id") or order.tracking_number or "") or None
+        order.shipping_courier = str(payload.get("courier_company") or order.shipping_courier or "") or None
         status_value = order.shipping_status.lower()
         if status_value == "delivered" and order.order_status == "shipped":
             order.order_status = "completed"
     elif event == "order.waybill_id":
         order.tracking_number = str(payload.get("courier_waybill_id") or order.tracking_number or "") or None
+    elif event == "order.price":
+        try:
+            order.actual_shipping_cost = int(payload.get("price"))
+            order.shipping_status = "price_updated"
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Nilai harga pengiriman Biteship tidak valid.")
+    if delivery_id:
+        db.add(BiteshipWebhookEvent(
+            delivery_id=delivery_id,
+            event=event,
+            biteship_order_id=biteship_order_id,
+        ))
     db.commit()
     return {"status": "ok", "order_number": order.order_number}
 
