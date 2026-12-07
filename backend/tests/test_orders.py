@@ -647,3 +647,12 @@ def test_reward_redemption_rejects_insufficient_points(client):
     headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
     response = client.post(f"/api/rewards/{reward['id']}/redeem", headers=headers)
     assert response.status_code == 409
+
+
+def test_midtrans_checkout_requires_shipping_quote(client):
+    product, _ = create_product(client)
+    response = client.post(
+        "/api/orders",
+        json=checkout_payload(product["id"], quantity=1, payment_method="midtrans_snap"),
+    )
+    assert response.status_code == 422
