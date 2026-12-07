@@ -656,3 +656,78 @@ def test_midtrans_checkout_requires_shipping_quote(client):
         json=checkout_payload(product["id"], quantity=1, payment_method="midtrans_snap"),
     )
     assert response.status_code == 422
+
+
+def test_product_variants_have_independent_sku_stock_and_variant_price(client):
+    _, admin_access_token = create_product(client)
+    headers = {"Authorization": f"Bearer {admin_access_token}"}
+    created = client.post(
+        "/api/products",
+        headers=headers,
+        json={
+            "name": "Abaya SKU Series",
+            "category": "Abaya",
+            "price": 250000,
+            "stock": 0,
+            "sizes": "S,M",
+            "colors": "Hitam,Mocca",
+            "variants": [
+                {"sku": "ZNB-ABY-S-BLK", "size": "S", "color": "Hitam", "stock": 2, "price_override": None, "is_active": True},
+                {"sku": "ZNB-ABY-M-MOC", "size": "M", "color": "Mocca", "stock": 3, "price_override": 275000, "is_active": True},
+            ],
+        },
+    )
+    assert created.status_code == 201
+    product = created.json()
+    assert product["stock"] == 5
+    assert len(product["variants"]) == 2
+
+    order_payload = checkout_payload(product["id"], quantity=2, payment_method="cod")
+    order_payload.update({"items": [{"product_id": product["id"], "quantity": 2, "size": "M", "color": "Mocca"}]})
+    order_response = client.post("/api/orders", json=order_payload)
+    assert order_response.status_code == 201
+    order = order_response.json()
+    assert order["items"][0]["unit_price"] == 275000
+    assert order["subtotal"] == 550000
+
+    updated = client.get(f"/api/products/{product['id']}").json()
+    selected = next(v for v in updated["variants"] if v["sku"] == "ZNB-ABY-M-MOC")
+    other = next(v for v in updated["variants"] if v["sku"] == "ZNB-ABY-S-BLK")
+    assert selected["stock"] == 1
+    assert other["stock"] == 2
+    assert updated["stock"] == 3
+
+    cancelled = client.patch(
+        f"/api/admin/orders/{order['order_number']}/status?order_status=cancelled",
+        headers=headers,
+    )
+    assert cancelled.status_code == 200
+    restored = client.get(f"/api/products/{product['id']}").json()
+    selected_after = next(v for v in restored["variants"] if v["sku"] == "ZNB-ABY-M-MOC")
+    assert selected_after["stock"] == 3
+    assert restored["stock"] == 5
+
+
+def test_product_variant_checkout_rejects_unavailable_combination_and_low_stock(client):
+    _, admin_access_token = create_product(client)
+    headers = {"Authorization": f"Bearer {admin_access_token}"}
+    created = client.post(
+        "/api/products",
+        headers=headers,
+        json={
+            "name": "Hijab Variant Test",
+            "category": "Hijab",
+            "price": 99000,
+            "stock": 0,
+            "variants": [
+                {"sku": "ZNB-HJB-TEST", "size": "All Size", "color": "Mocca", "stock": 1, "is_active": True}
+            ],
+        },
+    )
+    product_id = created.json()["id"]
+    invalid = checkout_payload(product_id, quantity=1)
+    invalid["items"] = [{"product_id": product_id, "quantity": 1, "size": "All Size", "color": "Hitam"}]
+    assert client.post("/api/orders", json=invalid).status_code == 404
+    low_stock = checkout_payload(product_id, quantity=2)
+    low_stock["items"] = [{"product_id": product_id, "quantity": 2, "size": "All Size", "color": "Mocca"}]
+    assert client.post("/api/orders", json=low_stock).status_code == 409
