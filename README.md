@@ -62,6 +62,7 @@ GitHub Actions workflow di `.github/workflows/ci.yml` menjalankan migrasi databa
 
 ## Fitur yang sudah ada pada branch pengembangan
 
+- Health check `/health` dan database readiness probe `/ready`, dengan security headers dasar pada respons API.
 - Katalog produk publik, pencarian, kategori, dan halaman detail.
 - Varian produk berbasis SKU untuk kombinasi ukuran/warna, stok terpisah per varian, harga khusus varian, dan reservasi stok atomik saat checkout.
 - Keranjang dengan pilihan ukuran/warna.
