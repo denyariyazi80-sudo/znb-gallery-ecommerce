@@ -613,6 +613,12 @@ class GameActivity(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
+# Re-run local create_all after customer and game models have been registered.
+# Production continues to use explicit Alembic migrations.
+if os.getenv("AUTO_CREATE_TABLES", "true").lower() == "true":
+    Base.metadata.create_all(bind=engine)
+
+
 class CustomerRegisterInput(BaseModel):
     username: str = Field(min_length=4, max_length=40, pattern=r"^[a-zA-Z0-9_]+$")
     password: str = Field(min_length=8, max_length=128)
