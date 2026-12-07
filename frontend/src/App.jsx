@@ -116,6 +116,15 @@ export default function App() {
     product.name.toLowerCase().includes(query.toLowerCase())
   ), [catalog, category, query]);
   const addToCart = (product, variants = {}) => {
+    const selectedVariant = product.variants?.find(v => v.is_active && v.size === (variants.size || '') && v.color === (variants.color || ''));
+    const availableStock = product.variants?.some(v => v.is_active)
+      ? (selectedVariant?.stock || 0)
+      : Number(product.stock || 0);
+    if (availableStock <= 0) {
+      setNotice('Maaf, stok produk atau varian ini sedang habis.');
+      window.setTimeout(() => setNotice(''), 2400);
+      return;
+    }
     const size = variants.size || '';
     const color = variants.color || '';
     setCart((current) => {
@@ -156,7 +165,7 @@ export default function App() {
       <div className="product-grid">
         {(compact ? catalog.slice(0, 4) : visibleProducts).map((product) => (
           <article className="product-card" key={product.id}>
-            <div className="product-image-wrap" onClick={() => navigate('produk', product.id)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter') navigate('produk', product.id); }}><img src={product.image} alt={product.name} /><span className="product-tag">{product.tag}</span><button className="favorite" aria-label="Simpan produk" onClick={(event) => event.stopPropagation()}><Heart size={17} /></button><button className="quick-add" onClick={(event) => { event.stopPropagation(); if (product.sizes || product.colors || product.variants?.some(v => v.is_active)) { navigate('produk', product.id); } else { addToCart(product); } }}>+ TAMBAH KE KERANJANG</button></div>
+            <div className="product-image-wrap" onClick={() => navigate('produk', product.id)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter') navigate('produk', product.id); }}><img src={product.image} alt={product.name} /><span className="product-tag">{product.tag}</span><button className="favorite" aria-label="Simpan produk" onClick={(event) => event.stopPropagation()}><Heart size={17} /></button><button className="quick-add" disabled={product.variants?.some(v => v.is_active) ? !product.variants.some(v => v.is_active && v.stock > 0) : Number(product.stock || 0) <= 0} onClick={(event) => { event.stopPropagation(); if (product.sizes || product.colors || product.variants?.some(v => v.is_active)) { navigate('produk', product.id); } else { addToCart(product); } }}>{(product.variants?.some(v => v.is_active) ? product.variants.some(v => v.is_active && v.stock > 0) : Number(product.stock || 0) > 0) ? '+ TAMBAH KE KERANJANG' : 'STOK HABIS'}</button></div>
             <div className="product-info"><div><p className="product-category">{product.category}</p><button className="product-name-link" onClick={() => navigate('produk', product.id)}>{product.name}</button></div><strong>{money(product.price)}</strong></div>
           </article>
         ))}
@@ -202,7 +211,7 @@ export default function App() {
             {(product.variants?.some(v => v.is_active) || product.sizes) && <label className="variant-field">Ukuran<select value={selectedSize} onChange={(event) => { setSelectedSize(event.target.value); setSelectedColor(''); }}><option value="">Pilih ukuran</option>{(product.variants?.some(v => v.is_active) ? [...new Set(product.variants.filter(v => v.is_active).map(v => v.size))] : product.sizes.split(',').map(v => v.trim()).filter(Boolean)).map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
             {(product.variants?.some(v => v.is_active) || product.colors) && <label className="variant-field">Warna<select value={selectedColor} onChange={(event) => setSelectedColor(event.target.value)}><option value="">Pilih warna</option>{(product.variants?.some(v => v.is_active) ? [...new Set(product.variants.filter(v => v.is_active && (!selectedSize || v.size === selectedSize)).map(v => v.color))] : product.colors.split(',').map(v => v.trim()).filter(Boolean)).map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
             {product.variants?.some(v => v.is_active) && selectedSize && selectedColor && <p className="detail-note">Stok tersedia: {product.variants.find(v => v.is_active && v.size === selectedSize && v.color === selectedColor)?.stock ?? 0}</p>}
-            <button className="dark-cta" onClick={() => { if ((product.variants?.some(v => v.is_active) && (!selectedSize || !selectedColor || !(product.variants.find(v => v.is_active && v.size === selectedSize && v.color === selectedColor)?.stock > 0))) || (!product.variants?.some(v => v.is_active) && ((product.sizes && !selectedSize) || (product.colors && !selectedColor)))) { setNotice('Pilih ukuran dan warna yang tersedia terlebih dahulu.'); return; } addToCart(product, { size: selectedSize, color: selectedColor }); setSelectedSize(''); setSelectedColor(''); navigate('keranjang'); }}>TAMBAH KE KERANJANG <ShoppingBag size={16} /></button><p className="detail-note">Foto dan informasi produk pada tahap ini masih berupa contoh demo.</p></div></div></section> : <section className="section-wrap"><h1>Produk tidak ditemukan</h1><button className="dark-cta" onClick={() => navigate('koleksi')}>LIHAT KOLEKSI</button></section>; })()}
+            <button className="dark-cta" onClick={() => { if ((product.variants?.some(v => v.is_active) && (!selectedSize || !selectedColor || !(product.variants.find(v => v.is_active && v.size === selectedSize && v.color === selectedColor)?.stock > 0))) || (!product.variants?.some(v => v.is_active) && (Number(product.stock || 0) <= 0 || (product.sizes && !selectedSize) || (product.colors && !selectedColor)))) { setNotice('Pilih ukuran dan warna yang tersedia terlebih dahulu.'); return; } addToCart(product, { size: selectedSize, color: selectedColor }); setSelectedSize(''); setSelectedColor(''); navigate('keranjang'); }}>TAMBAH KE KERANJANG <ShoppingBag size={16} /></button><p className="detail-note">Foto dan informasi produk pada tahap ini masih berupa contoh demo.</p></div></div></section> : <section className="section-wrap"><h1>Produk tidak ditemukan</h1><button className="dark-cta" onClick={() => navigate('koleksi')}>LIHAT KOLEKSI</button></section>; })()}
 
         {page === 'checkout' && <section className="checkout-page section-wrap">
           <button className="back-link" onClick={() => navigate('keranjang')}><ArrowLeft size={15} /> KEMBALI KE KERANJANG</button>
