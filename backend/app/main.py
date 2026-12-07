@@ -135,7 +135,7 @@ class OrderCreateInput(BaseModel):
     items: list[OrderItemInput] = Field(min_length=1, max_length=30)
     payment_method: str = Field(default="manual_transfer", pattern="^(manual_transfer|qris_manual|midtrans_snap|cod)$")
     shipping_quote_id: str | None = Field(default=None, max_length=64)
-    destination_postal_code: str | None = Field(default=None, pattern=r"^\\d{5}$")
+    destination_postal_code: str | None = Field(default=None, pattern=r"^\d{5}$")
     idempotency_key: str | None = Field(default=None, min_length=16, max_length=100)
 
 
@@ -330,6 +330,25 @@ def create_order(
     db: Session = Depends(get_db),
     customer = Depends(get_optional_customer),
 ):
+    shipping_quote = None
+    if payload.shipping_quote_id:
+        shipping_quote = db.get(ShippingQuote, payload.shipping_quote_id)
+        if not shipping_quote:
+            raise HTTPException(status_code=404, detail="Pilihan ongkir tidak ditemukan. Silakan cek ongkir kembali.")
+        quote_expiry = shipping_quote.expires_at
+        if quote_expiry.tzinfo is None:
+            quote_expiry = quote_expiry.replace(tzinfo=timezone.utc)
+        if quote_expiry <= datetime.now(timezone.utc):
+            raise HTTPException(status_code=409, detail="Pilihan ongkir sudah kedaluwarsa. Silakan cek ongkir kembali.")
+        if shipping_quote.used_by_order_number:
+            raise HTTPException(status_code=409, detail="Pilihan ongkir sudah digunakan untuk pesanan lain.")
+        if payload.destination_postal_code != shipping_quote.destination_postal_code:
+            raise HTTPException(status_code=409, detail="Kode pos tidak sesuai dengan pilihan ongkir.")
+        if payload.payment_method == "cod" and not shipping_quote.available_for_cash_on_delivery:
+            raise HTTPException(status_code=409, detail="Kurir ini tidak mendukung COD untuk alamat tujuan.")
+    elif os.getenv("BITESHIP_API_KEY", "").strip():
+        raise HTTPException(status_code=422, detail="Pilih layanan pengiriman terlebih dahulu dengan mengecek ongkir.")
+
     # Return the original order on a retried request so stock is never reserved twice.
     if payload.idempotency_key:
         existing_order = db.scalar(select(Order).where(Order.idempotency_key == payload.idempotency_key))
@@ -388,14 +407,21 @@ def create_order(
             shipping_address=payload.shipping_address,
             customer_notes=payload.customer_notes,
             subtotal=subtotal,
-            shipping_cost=0,
-            total=subtotal,
+            shipping_cost=shipping_quote.price if shipping_quote else 0,
+            total=subtotal + (shipping_quote.price if shipping_quote else 0),
+            shipping_courier=shipping_quote.courier_name if shipping_quote else None,
+            shipping_service=shipping_quote.service_name if shipping_quote else None,
+            shipping_status="awaiting_booking" if shipping_quote else None,
+            shipping_quote_id=shipping_quote.id if shipping_quote else None,
+            destination_postal_code=shipping_quote.destination_postal_code if shipping_quote else payload.destination_postal_code,
             payment_method=payload.payment_method,
             payment_status="pending",
             order_status="pending",
             items=order_items,
         )
         db.add(order)
+        if shipping_quote:
+            shipping_quote.used_by_order_number = order.order_number
         db.commit()
         db.refresh(order)
         return order
