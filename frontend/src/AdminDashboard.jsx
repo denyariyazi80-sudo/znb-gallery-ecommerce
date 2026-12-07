@@ -19,6 +19,7 @@ const toPayload = (form) => {
 export default function AdminDashboard() {
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [inventory, setInventory] = useState(null);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [form, setForm] = useState(initialForm);
   const [editingId, setEditingId] = useState(null);
@@ -42,6 +43,17 @@ export default function AdminDashboard() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const loadInventory = async (authToken = token) => {
+    try {
+      const response = await fetch(API_BASE + '/api/admin/inventory?low_stock_threshold=5', {
+        headers: { Authorization: 'Bearer ' + authToken },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Gagal memuat inventori.');
+      setInventory(data);
+    } catch (error) { setMessage(error.message); }
   };
 
   const loadOrders = async (authToken = token) => {
@@ -136,6 +148,7 @@ export default function AdminDashboard() {
         if (!response.ok) throw new Error('Sesi admin tidak berlaku.');
         await loadProducts();
         await loadOrders();
+        await loadInventory();
       } catch {
         localStorage.removeItem('znb-admin-token');
         setToken('');
@@ -165,6 +178,7 @@ export default function AdminDashboard() {
       setMessage('Login admin berhasil.');
       await loadProducts();
       await loadOrders(data.access_token);
+      await loadInventory(data.access_token);
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -201,6 +215,7 @@ export default function AdminDashboard() {
       setForm(initialForm);
       setEditingId(null);
       setMessage(editingId ? 'Produk berhasil diperbarui.' : 'Produk berhasil disimpan ke database server.');
+      await loadInventory();
     } catch (error) {
       setMessage('Gagal menyimpan produk: ' + error.message);
     } finally {
@@ -267,6 +282,11 @@ export default function AdminDashboard() {
       <div><ShoppingBag /><small>Area operasional</small><strong>Pesanan & stok</strong></div>
       <div><Bot /><small>AI Agent Workspace</small><strong>Kerangka modul</strong></div>
     </div>
+<section className="agent-panel" style={{ margin: '24px 0' }}>
+      <div className="admin-list-heading"><div><p className="eyebrow">INVENTORY CONTROL</p><h2 className="admin-list-title">Ringkasan Inventori</h2></div><button type="button" onClick={() => loadInventory()}><RefreshCw size={14}/> Refresh stok</button></div>
+      {inventory ? <><div className="admin-overview"><div><Package/><small>Total produk</small><strong>{inventory.total_products}</strong></div><div><ShoppingBag/><small>Total unit stok</small><strong>{inventory.total_stock_units}</strong></div><div><Bot/><small>Produk perlu perhatian</small><strong>{inventory.low_stock_products.length}</strong></div></div>
+      {inventory.low_stock_products.length ? <div className="admin-product-list">{inventory.low_stock_products.map(item => <article className="admin-order-card" key={item.product_id}><b>{item.name}</b><small>Total stok: {item.stock}</small>{item.low_stock_variants.map(variant => <small key={variant.sku}>SKU {variant.sku} · {variant.size}/{variant.color} · Stok {variant.stock}</small>)}</article>)}</div> : <p className="detail-note">Tidak ada stok yang berada di bawah batas minimum 5 unit.</p>}</> : <p className="detail-note">Memuat data inventori...</p>}
+    </section>
     <div className="admin-columns">
       <form className="admin-form" onSubmit={save}>
         <h2>{editingId ? 'Edit data produk' : 'Input data produk'}</h2>
