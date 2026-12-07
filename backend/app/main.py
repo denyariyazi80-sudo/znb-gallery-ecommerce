@@ -17,7 +17,7 @@ from jose import JWTError, jwt
 from pwdlib import PasswordHash
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./znb_gallery.db")
@@ -346,6 +346,16 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    return response
+
+
 @app.get("/")
 def root():
     return {"app": "ZNB Gallery API", "status": "running", "version": "0.3.0"}
@@ -353,7 +363,16 @@ def root():
 
 @app.get("/health")
 def health():
-    return {"status": "healthy", "database": "configured"}
+    return {"status": "healthy", "service": "znb-gallery-api"}
+
+
+@app.get("/ready")
+def readiness(db: Session = Depends(get_db)):
+    try:
+        db.execute(select(1))
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="Database belum dapat diakses.")
+    return {"status": "ready", "database": "connected"}
 
 
 @app.post("/api/auth/login", response_model=AdminTokenOutput)
