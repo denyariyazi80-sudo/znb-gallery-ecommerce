@@ -19,7 +19,8 @@ The `frontend/vercel.json` file provides the SPA fallback for client-side routes
 The `backend/Dockerfile` builds a FastAPI container listening on the platform-provided `PORT` (default 8080). It deliberately does not run database migrations automatically at each web-instance startup.
 
 Required environment variables:
-- `DATABASE_URL`: persistent PostgreSQL connection string for production.
+- `APP_ENV=production`: enables production safeguards.
+- `DATABASE_URL`: persistent PostgreSQL connection string using `postgresql+psycopg://` for production.
 - `AUTO_CREATE_TABLES=false`.
 - `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, and a strong random `JWT_SECRET_KEY`.
 - `CORS_ORIGINS`: exact frontend HTTPS origin(s), comma-separated; do not use wildcard origins with credentials.
