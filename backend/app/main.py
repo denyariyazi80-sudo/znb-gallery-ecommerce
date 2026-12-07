@@ -938,7 +938,8 @@ def create_midtrans_snap_session(
     }
     finish_url = os.getenv("MIDTRANS_FINISH_URL", "").strip()
     if finish_url:
-        request_body["callbacks"] = {"finish": finish_url}
+        separator = "&" if "?" in finish_url else "?"
+        request_body["callbacks"] = {"finish": f"{finish_url}{separator}order_id={order.order_number}"}
 
     try:
         response = httpx.post(
