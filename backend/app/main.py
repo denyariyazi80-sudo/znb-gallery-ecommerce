@@ -1338,10 +1338,8 @@ async def biteship_shipping_webhook(request: Request, db: Session = Depends(get_
         order.shipping_status = str(payload.get("status") or order.shipping_status or "")
         order.tracking_number = str(payload.get("courier_waybill_id") or order.tracking_number or "") or None
         status_value = order.shipping_status.lower()
-        if status_value == "delivered":
-            order.order_status = "delivered"
-        elif status_value in {"returned", "rejected", "disposed"}:
-            order.order_status = "returned"
+        if status_value == "delivered" and order.order_status == "shipped":
+            order.order_status = "completed"
     elif event == "order.waybill_id":
         order.tracking_number = str(payload.get("courier_waybill_id") or order.tracking_number or "") or None
     db.commit()
