@@ -20,9 +20,11 @@ The `backend/Dockerfile` builds a FastAPI container listening on the platform-pr
 
 Required environment variables:
 - `APP_ENV=production`: enables production safeguards.
+- `AUTO_CREATE_TABLES=false`: production schema is managed only by Alembic release migrations.
 - `DATABASE_URL`: persistent PostgreSQL connection string using `postgresql+psycopg://` for production.
 - `AUTO_CREATE_TABLES=false`.
-- `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, and a strong random `JWT_SECRET_KEY`.
+- `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, and a cryptographically random `JWT_SECRET_KEY` of at least 32 characters.
+- `CORS_ORIGINS`: exact HTTPS frontend origin(s); production rejects wildcard origins.
 - `CORS_ORIGINS`: exact frontend HTTPS origin(s), comma-separated; do not use wildcard origins with credentials.
 - Midtrans and Biteship secrets only after the store has completed provider onboarding.
 
