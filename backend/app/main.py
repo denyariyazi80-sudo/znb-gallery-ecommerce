@@ -53,6 +53,42 @@ class Product(Base):
     sizes: Mapped[str | None] = mapped_column(String(250), nullable=True)
     colors: Mapped[str | None] = mapped_column(String(250), nullable=True)
     tag: Mapped[str | None] = mapped_column(String(80), nullable=True, default="PRODUK BARU")
+    variants: Mapped[list["ProductVariant"]] = relationship(back_populates="product", cascade="all, delete-orphan")
+
+
+class ProductVariant(Base):
+    __tablename__ = "product_variants"
+    __table_args__ = (UniqueConstraint("sku", name="uq_product_variants_sku"), UniqueConstraint("product_id", "size", "color", name="uq_product_variant_option"))
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
+    sku: Mapped[str] = mapped_column(String(80), nullable=False)
+    size: Mapped[str] = mapped_column(String(40), nullable=False)
+    color: Mapped[str] = mapped_column(String(60), nullable=False)
+    stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    price_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    product: Mapped["Product"] = relationship(back_populates="variants")
+
+
+class ProductVariantInput(BaseModel):
+    sku: str | None = Field(default=None, max_length=80)
+    size: str = Field(min_length=1, max_length=40)
+    color: str = Field(min_length=1, max_length=60)
+    stock: int = Field(ge=0)
+    price_override: int | None = Field(default=None, ge=0)
+    is_active: bool = True
+
+
+class ProductVariantOutput(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    sku: str
+    size: str
+    color: str
+    stock: int
+    price_override: int | None
+    is_active: bool
 
 
 class ProductInput(BaseModel):
@@ -65,11 +101,13 @@ class ProductInput(BaseModel):
     sizes: str | None = None
     colors: str | None = None
     tag: str | None = "PRODUK BARU"
+    variants: list[ProductVariantInput] | None = Field(default=None, max_length=200)
 
 
 class ProductOutput(ProductInput):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    variants: list[ProductVariantOutput] = []
 
 
 class Order(Base):
@@ -380,32 +418,48 @@ def create_order(
     try:
         products: dict[int, Product] = {}
         for product_id, quantity in quantities.items():
-            # Conditional SQL update makes stock reservation atomic under concurrent checkouts.
-            reservation = db.execute(
-                update(Product)
-                .where(Product.id == product_id, Product.stock >= quantity)
-                .values(stock=Product.stock - quantity)
+            product = db.get(Product, product_id)
+            if not product:
+                raise HTTPException(status_code=404, detail=f"Produk dengan ID {product_id} tidak ditemukan.")
+            active_variants = [variant for variant in product.variants if variant.is_active]
+            if not active_variants:
+                reservation = db.execute(
+                    update(Product).where(Product.id == product_id, Product.stock >= quantity)
+                    .values(stock=Product.stock - quantity)
+                )
+                if reservation.rowcount != 1:
+                    db.refresh(product)
+                    raise HTTPException(status_code=409, detail=f"Stok {product.name} tidak mencukupi. Sisa stok: {product.stock}.")
+            products[product_id] = db.scalar(
+                select(Product).where(Product.id == product_id).execution_options(populate_existing=True)
             )
-            if reservation.rowcount != 1:
-                product = db.get(Product, product_id)
-                if not product:
-                    raise HTTPException(status_code=404, detail=f"Produk dengan ID {product_id} tidak ditemukan.")
-                raise HTTPException(status_code=409, detail=f"Stok {product.name} tidak mencukupi. Sisa stok: {product.stock}.")
-            product = db.scalar(
-                select(Product)
-                .where(Product.id == product_id)
-                .execution_options(populate_existing=True)
-            )
-            products[product_id] = product
 
         for item in payload.items:
             product = products[item.product_id]
-            line_total = product.price * item.quantity
+            active_variants = [variant for variant in product.variants if variant.is_active]
+            selected_variant = None
+            if active_variants:
+                if not item.size or not item.color:
+                    raise HTTPException(status_code=422, detail=f"Pilih ukuran dan warna untuk produk {product.name}.")
+                selected_variant = next((v for v in active_variants if v.size.casefold() == item.size.casefold() and v.color.casefold() == item.color.casefold()), None)
+                if not selected_variant:
+                    raise HTTPException(status_code=404, detail=f"Kombinasi ukuran {item.size} dan warna {item.color} tidak tersedia untuk {product.name}.")
+                reservation = db.execute(
+                    update(ProductVariant).where(ProductVariant.id == selected_variant.id, ProductVariant.stock >= item.quantity, ProductVariant.is_active.is_(True))
+                    .values(stock=ProductVariant.stock - item.quantity)
+                )
+                if reservation.rowcount != 1:
+                    db.refresh(selected_variant)
+                    raise HTTPException(status_code=409, detail=f"Stok varian {product.name} ({item.size}/{item.color}) tidak mencukupi.")
+                unit_price = selected_variant.price_override if selected_variant.price_override is not None else product.price
+            else:
+                unit_price = product.price
+            line_total = unit_price * item.quantity
             subtotal += line_total
             order_items.append(OrderItem(
                 product_id=product.id,
                 product_name=product.name,
-                unit_price=product.price,
+                unit_price=unit_price,
                 quantity=item.quantity,
                 size=item.size,
                 color=item.color,
@@ -533,7 +587,15 @@ def update_order_status(
             if item.product_id is not None:
                 product = db.get(Product, item.product_id)
                 if product:
-                    product.stock += item.quantity
+                    matching_variant = db.scalar(select(ProductVariant).where(
+                        ProductVariant.product_id == product.id,
+                        ProductVariant.size == (item.size or ""),
+                        ProductVariant.color == (item.color or ""),
+                    ))
+                    if matching_variant:
+                        matching_variant.stock += item.quantity
+                    else:
+                        product.stock += item.quantity
         if order.reward_code:
             redemption = db.scalar(select(RewardRedemption).where(
                 RewardRedemption.code == order.reward_code,
@@ -620,8 +682,15 @@ def create_product(
     db: Session = Depends(get_db),
     current_admin: str = Depends(get_current_admin),
 ):
-    product = Product(**payload.model_dump())
+    values = payload.model_dump(exclude={"variants"})
+    product = Product(**values)
     db.add(product)
+    db.flush()
+    if payload.variants:
+        for variant_data in payload.variants:
+            variant = ProductVariant(product_id=product.id, sku=(variant_data.sku or "").strip() or "ZNB-" + secrets.token_hex(5).upper(), **variant_data.model_dump(exclude={"sku"}))
+            db.add(variant)
+        product.stock = sum(v.stock for v in payload.variants)
     db.commit()
     db.refresh(product)
     return product
@@ -645,8 +714,34 @@ def update_product(
     product = db.get(Product, product_id)
     if not product:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
-    for key, value in payload.model_dump().items():
+    for key, value in payload.model_dump(exclude={"variants"}).items():
         setattr(product, key, value)
+    if payload.variants is not None:
+        existing = { (v.size.casefold(), v.color.casefold()): v for v in product.variants }
+        incoming_keys = set()
+        for variant_data in payload.variants:
+            key = (variant_data.size.casefold(), variant_data.color.casefold())
+            incoming_keys.add(key)
+            variant = existing.get(key)
+            if variant:
+                variant.sku = (variant_data.sku or "").strip() or variant.sku
+                variant.stock = variant_data.stock
+                variant.price_override = variant_data.price_override
+                variant.is_active = variant_data.is_active
+            else:
+                db.add(ProductVariant(
+                    product_id=product.id,
+                    sku=(variant_data.sku or "").strip() or "ZNB-" + secrets.token_hex(5).upper(),
+                    size=variant_data.size,
+                    color=variant_data.color,
+                    stock=variant_data.stock,
+                    price_override=variant_data.price_override,
+                    is_active=variant_data.is_active,
+                ))
+        for key, variant in existing.items():
+            if key not in incoming_keys:
+                variant.is_active = False
+        product.stock = sum(v.stock for v in product.variants if v.is_active and (v.size.casefold(), v.color.casefold()) in incoming_keys) + sum(v.stock for v in payload.variants if (v.size.casefold(), v.color.casefold()) not in existing)
     db.commit()
     db.refresh(product)
     return product
