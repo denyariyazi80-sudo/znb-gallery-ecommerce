@@ -404,3 +404,111 @@ def test_midtrans_snap_session_is_created_and_reused(client, monkeypatch):
     assert second.status_code == 200
     assert first.json()["redirect_url"] == "https://payment.test/snap"
     assert len(calls) == 1
+
+
+def test_biteship_quote_is_server_calculated_and_applied_to_order(client, monkeypatch):
+    monkeypatch.setenv("BITESHIP_API_KEY", "biteship_test_unit_key")
+    monkeypatch.setenv("BITESHIP_ORIGIN_POSTAL_CODE", "40553")
+    product, _ = create_product(client, price=125000)
+
+    class FakeResponse:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {
+                "pricing": [{
+                    "company": "jne",
+                    "courier_name": "JNE",
+                    "type": "reg",
+                    "courier_service_name": "Reguler",
+                    "courier_service_code": "reg",
+                    "price": 18000,
+                    "duration": "2 - 3 days",
+                    "available_for_cash_on_delivery": True,
+                }]
+            }
+
+    monkeypatch.setattr(main.httpx, "post", lambda *args, **kwargs: FakeResponse())
+    quote_response = client.post(
+        "/api/shipping/quotes",
+        json={
+            "destination_postal_code": "40123",
+            "payment_method": "manual_transfer",
+            "items": [{"product_id": product["id"], "quantity": 2}],
+        },
+    )
+    assert quote_response.status_code == 200
+    quote = quote_response.json()["quotes"][0]
+
+    payload = checkout_payload(product["id"], quantity=2, payment_method="manual_transfer")
+    payload.update({"shipping_quote_id": quote["id"], "destination_postal_code": "40123", "idempotency_key": "shipping-quote-order-key-01"})
+    order_response = client.post("/api/orders", json=payload)
+    assert order_response.status_code == 201
+    assert order_response.json()["shipping_cost"] == 18000
+    assert order_response.json()["total"] == 268000
+    assert order_response.json()["shipping_courier"] == "JNE"
+
+
+def test_biteship_cod_booking_and_shipping_webhook_update_tracking(client, monkeypatch):
+    monkeypatch.setenv("BITESHIP_API_KEY", "biteship_test_unit_key")
+    monkeypatch.setenv("BITESHIP_ORIGIN_CONTACT_NAME", "ZNB Warehouse")
+    monkeypatch.setenv("BITESHIP_ORIGIN_CONTACT_PHONE", "081234567890")
+    monkeypatch.setenv("BITESHIP_ORIGIN_ADDRESS", "Alamat gudang ZNB Gallery")
+    monkeypatch.setenv("BITESHIP_ORIGIN_POSTAL_CODE", "40553")
+    monkeypatch.setenv("BITESHIP_WEBHOOK_SECRET", "unit-biteship-webhook-secret")
+    product, admin_access_token = create_product(client, price=125000)
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self.status_code = 201
+            self.payload = payload
+
+        def json(self):
+            return self.payload
+
+    def fake_post(url, **kwargs):
+        if url.endswith("/rates/couriers"):
+            return FakeResponse({"pricing": [{
+                "company": "jne", "courier_name": "JNE", "type": "reg",
+                "courier_service_name": "Reguler", "courier_service_code": "reg",
+                "price": 18000, "duration": "2 - 3 days",
+                "available_for_cash_on_delivery": True,
+            }]})
+        return FakeResponse({
+            "id": "biteship-order-test-001",
+            "status": "confirmed",
+            "courier": {"company": "jne", "waybill_id": "JNE-TEST-123"},
+        })
+
+    monkeypatch.setattr(main.httpx, "post", fake_post)
+    quote_response = client.post(
+        "/api/shipping/quotes",
+        json={
+            "destination_postal_code": "40123",
+            "payment_method": "cod",
+            "items": [{"product_id": product["id"], "quantity": 1}],
+        },
+    )
+    quote = quote_response.json()["quotes"][0]
+    payload = checkout_payload(product["id"], quantity=1, payment_method="cod")
+    payload.update({"shipping_quote_id": quote["id"], "destination_postal_code": "40123"})
+    order = client.post("/api/orders", json=payload).json()
+
+    booking = client.post(
+        f"/api/admin/orders/{order['order_number']}/shipping/book",
+        headers={"Authorization": f"Bearer {admin_access_token}"},
+    )
+    assert booking.status_code == 200
+    assert booking.json()["tracking_number"] == "JNE-TEST-123"
+
+    webhook = client.post(
+        "/api/webhooks/biteship",
+        headers={"x-biteship-signature": "unit-biteship-webhook-secret"},
+        json={"event": "order.status", "order_id": "biteship-order-test-001", "status": "delivered", "courier_waybill_id": "JNE-TEST-123"},
+    )
+    assert webhook.status_code == 200
+    tracked = client.get(f"/api/orders/{order['order_number']}/status?phone=081234567890")
+    assert tracked.status_code == 200
+    assert tracked.json()["shipping_status"] == "delivered"
+    assert tracked.json()["order_status"] == "delivered"
