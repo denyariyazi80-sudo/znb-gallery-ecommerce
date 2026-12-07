@@ -451,6 +451,12 @@ def create_order(
                 if reservation.rowcount != 1:
                     db.refresh(selected_variant)
                     raise HTTPException(status_code=409, detail=f"Stok varian {product.name} ({item.size}/{item.color}) tidak mencukupi.")
+                aggregate_reservation = db.execute(
+                    update(Product).where(Product.id == product.id, Product.stock >= item.quantity)
+                    .values(stock=Product.stock - item.quantity)
+                )
+                if aggregate_reservation.rowcount != 1:
+                    raise HTTPException(status_code=409, detail=f"Stok agregat {product.name} tidak mencukupi.")
                 unit_price = selected_variant.price_override if selected_variant.price_override is not None else product.price
             else:
                 unit_price = product.price
@@ -587,15 +593,12 @@ def update_order_status(
             if item.product_id is not None:
                 product = db.get(Product, item.product_id)
                 if product:
-                    matching_variant = db.scalar(select(ProductVariant).where(
-                        ProductVariant.product_id == product.id,
-                        ProductVariant.size == (item.size or ""),
-                        ProductVariant.color == (item.color or ""),
-                    ))
+                    matching_variant = next((variant for variant in product.variants
+                        if variant.size.casefold() == (item.size or "").casefold()
+                        and variant.color.casefold() == (item.color or "").casefold()), None)
                     if matching_variant:
                         matching_variant.stock += item.quantity
-                    else:
-                        product.stock += item.quantity
+                    product.stock += item.quantity
         if order.reward_code:
             redemption = db.scalar(select(RewardRedemption).where(
                 RewardRedemption.code == order.reward_code,
