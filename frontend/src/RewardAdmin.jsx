@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, '');
-const emptyForm = { name: '', description: '', points_cost: 50, discount_value: 10000, stock: 10, is_active: true };
+const emptyForm = { name: '', description: '', points_cost: '', discount_value: '', stock: '', is_active: true };
 
 export default function RewardAdmin({ token }) {
   const [rewards, setRewards] = useState([]);
