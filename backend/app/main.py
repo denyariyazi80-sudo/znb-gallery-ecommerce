@@ -365,6 +365,8 @@ def create_order(
             raise HTTPException(status_code=409, detail="Kode pos tidak sesuai dengan pilihan ongkir.")
         if payload.payment_method == "cod" and not shipping_quote.available_for_cash_on_delivery:
             raise HTTPException(status_code=409, detail="Kurir ini tidak mendukung COD untuk alamat tujuan.")
+    elif payload.payment_method == "midtrans_snap":
+        raise HTTPException(status_code=422, detail="Pembayaran online memerlukan pilihan layanan pengiriman dan ongkir.")
     elif os.getenv("BITESHIP_API_KEY", "").strip():
         raise HTTPException(status_code=422, detail="Pilih layanan pengiriman terlebih dahulu dengan mengecek ongkir.")
 
