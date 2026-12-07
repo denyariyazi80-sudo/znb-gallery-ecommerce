@@ -20,6 +20,8 @@ export default function AdminDashboard() {
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
   const [inventory, setInventory] = useState(null);
+  const [inventoryMovements, setInventoryMovements] = useState([]);
+  const [adjustment, setAdjustment] = useState({ product_id: '', variant_id: '', quantity_delta: '', reason: '' });
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [form, setForm] = useState(initialForm);
   const [editingId, setEditingId] = useState(null);
@@ -54,6 +56,42 @@ export default function AdminDashboard() {
       if (!response.ok) throw new Error(data.detail || 'Gagal memuat inventori.');
       setInventory(data);
     } catch (error) { setMessage(error.message); }
+  };
+
+  const loadInventoryMovements = async (authToken = token) => {
+    try {
+      const response = await fetch(API_BASE + '/api/admin/inventory/movements?limit=30', {
+        headers: { Authorization: 'Bearer ' + authToken },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Gagal memuat riwayat stok.');
+      setInventoryMovements(data.items || []);
+    } catch (error) { setMessage(error.message); }
+  };
+
+  const submitInventoryAdjustment = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const response = await fetch(API_BASE + '/api/admin/inventory/adjustments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({
+          product_id: Number(adjustment.product_id),
+          variant_id: adjustment.variant_id ? Number(adjustment.variant_id) : null,
+          quantity_delta: Number(adjustment.quantity_delta),
+          reason: adjustment.reason.trim(),
+          idempotency_key: crypto.randomUUID(),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Penyesuaian stok gagal.');
+      setAdjustment({ product_id: '', variant_id: '', quantity_delta: '', reason: '' });
+      setMessage('Penyesuaian stok berhasil dicatat dalam audit inventori.');
+      await Promise.all([loadProducts(), loadInventory(), loadInventoryMovements()]);
+    } catch (error) {
+      setMessage(error.message);
+    } finally { setSaving(false); }
   };
 
   const loadOrders = async (authToken = token) => {
@@ -149,6 +187,7 @@ export default function AdminDashboard() {
         await loadProducts();
         await loadOrders();
         await loadInventory();
+        await loadInventoryMovements();
       } catch {
         localStorage.removeItem('znb-admin-token');
         setToken('');
@@ -179,6 +218,7 @@ export default function AdminDashboard() {
       await loadProducts();
       await loadOrders(data.access_token);
       await loadInventory(data.access_token);
+      await loadInventoryMovements(data.access_token);
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -286,6 +326,17 @@ export default function AdminDashboard() {
       <div className="admin-list-heading"><div><p className="eyebrow">INVENTORY CONTROL</p><h2 className="admin-list-title">Ringkasan Inventori</h2></div><button type="button" onClick={() => loadInventory()}><RefreshCw size={14}/> Refresh stok</button></div>
       {inventory ? <><div className="admin-overview"><div><Package/><small>Total produk</small><strong>{inventory.total_products}</strong></div><div><ShoppingBag/><small>Total unit stok</small><strong>{inventory.total_stock_units}</strong></div><div><Bot/><small>Produk perlu perhatian</small><strong>{inventory.low_stock_products.length}</strong></div></div>
       {inventory.low_stock_products.length ? <div className="admin-product-list">{inventory.low_stock_products.map(item => <article className="admin-order-card" key={item.product_id}><b>{item.name}</b><small>Total stok: {item.stock}</small>{item.low_stock_variants.map(variant => <small key={variant.sku}>SKU {variant.sku} · {variant.size}/{variant.color} · Stok {variant.stock}</small>)}</article>)}</div> : <p className="detail-note">Tidak ada stok yang berada di bawah batas minimum 5 unit.</p>}</> : <p className="detail-note">Memuat data inventori...</p>}
+    </section>
+    <section className="agent-panel" style={{ margin: '24px 0' }}>
+      <div className="admin-list-heading"><div><p className="eyebrow">STOCK AUDIT</p><h2 className="admin-list-title">Penyesuaian & Riwayat Stok</h2></div><button type="button" onClick={() => loadInventoryMovements()}><RefreshCw size={14}/> Refresh riwayat</button></div>
+      <form className="admin-form" onSubmit={submitInventoryAdjustment}>
+        <label>Produk<select required value={adjustment.product_id} onChange={e => setAdjustment({ ...adjustment, product_id: e.target.value, variant_id: '' })}><option value="">Pilih produk</option>{products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
+        {adjustment.product_id && products.find(product => product.id === Number(adjustment.product_id))?.variants?.length > 0 && <label>SKU / Varian<select value={adjustment.variant_id} onChange={e => setAdjustment({ ...adjustment, variant_id: e.target.value })}><option value="">Stok produk umum</option>{products.find(product => product.id === Number(adjustment.product_id)).variants.map(variant => <option key={variant.id} value={variant.id}>{variant.sku} · {variant.size}/{variant.color} · stok {variant.stock}</option>)}</select></label>}
+        <div className="admin-form-row"><label>Perubahan stok (+ masuk, - koreksi)<input required type="number" value={adjustment.quantity_delta} onChange={e => setAdjustment({ ...adjustment, quantity_delta: e.target.value })} placeholder="Contoh: 10 atau -2" /></label><label>Alasan<input required minLength="3" maxLength="500" value={adjustment.reason} onChange={e => setAdjustment({ ...adjustment, reason: e.target.value })} placeholder="Contoh: Restock pemasok" /></label></div>
+        <button className="dark-cta" type="submit" disabled={saving || !adjustment.product_id || !adjustment.quantity_delta || !adjustment.reason.trim()}>{saving ? 'MENYIMPAN...' : 'CATAT PERUBAHAN STOK'} <Package size={15}/></button>
+      </form>
+      <div className="admin-product-list">{inventoryMovements.map(row => <article className="admin-order-card" key={row.id}><b>{row.movement_type.replaceAll('_', ' ').toUpperCase()} · {row.quantity_delta > 0 ? '+' : ''}{row.quantity_delta} unit</b><small>Produk #{row.product_id}{row.variant_id ? ' · SKU #' + row.variant_id : ''} · stok {row.stock_before} → {row.stock_after}</small><small>{row.notes} · {row.reference_id || 'Tanpa referensi'}</small><small>{new Date(row.created_at).toLocaleString('id-ID')}</small></article>)}</div>
+      {!inventoryMovements.length && <p className="detail-note">Belum ada riwayat pergerakan stok.</p>}
     </section>
     <div className="admin-columns">
       <form className="admin-form" onSubmit={save}>
