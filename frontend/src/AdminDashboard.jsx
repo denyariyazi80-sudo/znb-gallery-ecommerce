@@ -131,6 +131,7 @@ export default function AdminDashboard() {
       if (!response.ok) throw new Error(data.detail || 'Status pesanan gagal diperbarui.');
       setOrders((current) => current.map((order) => order.order_number === orderNumber ? data : order));
       setMessage('Status pesanan ' + orderNumber + ' diperbarui.');
+      await Promise.all([loadInventory(), loadInventoryMovements(), loadSalesReport()]);
     } catch (error) {
       setMessage(error.message);
     }
@@ -146,6 +147,7 @@ export default function AdminDashboard() {
       if (!response.ok) throw new Error(data.detail || 'Status pembayaran gagal diperbarui.');
       setOrders((current) => current.map((order) => order.order_number === orderNumber ? data : order));
       setMessage('Status pembayaran ' + orderNumber + ' diperbarui.');
+      await loadSalesReport();
     } catch (error) {
       setMessage(error.message);
     }
@@ -183,6 +185,7 @@ export default function AdminDashboard() {
       if (!response.ok) throw new Error(data.detail || 'Data pengiriman gagal disimpan.');
       setOrders((current) => current.map((order) => order.order_number === orderNumber ? data : order));
       setMessage('Data pengiriman ' + orderNumber + ' berhasil diperbarui.');
+      await loadSalesReport();
     } catch (error) {
       setMessage(error.message);
     }
@@ -269,7 +272,7 @@ export default function AdminDashboard() {
       setForm(initialForm);
       setEditingId(null);
       setMessage(editingId ? 'Produk berhasil diperbarui.' : 'Produk berhasil disimpan ke database server.');
-      await loadInventory();
+      await Promise.all([loadInventory(), loadInventoryMovements()]);
     } catch (error) {
       setMessage('Gagal menyimpan produk: ' + error.message);
     } finally {
